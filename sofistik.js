@@ -326,46 +326,32 @@ class SofistikAuswertung {
     const button=this.$("sv-berechnen"), clear=this.$("sv-leeren"), progress=this.$("sv-fortschritt");
     button.disabled=true; clear.disabled=true; progress.hidden=false;
     this.$("sv-ergebnis").innerHTML="";
-    this.$("sv-status").textContent="Berechnung läuft …";
-    this.setProgress(1,"Eingabedaten werden eingelesen …");
-    await new Promise(resolve=>setTimeout(resolve,20));
+    this.$("sv-status").textContent="Berechnung wird im Hintergrund gestartet …";
+    this.setProgress(1,"Daten werden an den Berechnungsprozess übergeben …");
+
+    let worker;
     try {
-      const d=await this.parse(), L=this.zahl(this.$("sv-laenge").value), S=this.zahl(this.$("sv-spur").value);
+      const raw=this.$("sv-daten").value;
+      const L=this.zahl(this.$("sv-laenge").value);
+      const S=this.zahl(this.$("sv-spur").value);
       const step=this.zahl(this.$("sv-schritt").value);
+      const unit=this.$("sv-einheit").value;
       if(!(L>0&&S>0&&step>0)) throw new Error("Länge, Spurweite und Suchraster müssen größer als 0 sein.");
-      const xmin=Math.min(...d.points.map(p=>p.x)), xmax=Math.max(...d.points.map(p=>p.x)), ymin=Math.min(...d.points.map(p=>p.y)), ymax=Math.max(...d.points.map(p=>p.y));
-      if(xmax-xmin<L || ymax-ymin<S) throw new Error("Der Koordinatenbereich ist kleiner als das gewählte Rechteck.");
-      d.triangles=await this.triangulate(d.points);
-      if(!d.triangles.length) throw new Error("Die eingegebenen Punkte bilden keine zweidimensionale Fläche. Bitte weitere Koordinaten ergänzen.");
-      this.setProgress(32,"Räumlichen Suchindex aufbauen …");
-      await new Promise(resolve=>setTimeout(resolve,0));
-      await this.buildSpatialIndex(d);
-      const starts=(min,max,extent)=>{
-        const end=max-extent, a=[];
-        for(let v=min;v<end-1e-8;v+=step) a.push(v);
-        a.push(end);
-        return [...new Set(a.map(v=>Number(v.toFixed(9))))];
-      };
-      const xx=starts(xmin,xmax,L), yy=starts(ymin,ymax,S), total=xx.length*yy.length;
-      let best=null, valid=0, done=0;
-      for(let block=0; block<total; block+=50) {
-        const end=Math.min(block+50,total);
-        for(let k=block;k<end;k++) {
-          const x=xx[Math.floor(k/yy.length)], y=yy[k%yy.length];
-          const a=this.interp(d,x,y), b=this.interp(d,x,y+S);
-          const c=this.interp(d,x+L,y), e=this.interp(d,x+L,y+S);
-          if([a,b,c,e].every(Number.isFinite)) {
-            const t=Math.abs((e-c)-(b-a)); valid++;
-            if(!best || t>best.t) best={x,y,t,a,b,c,e};
-          }
-          done++;
-        }
-        this.setProgress(35+60*done/total,`Untersuche Rechtecklagen in 50er-Blöcken (${done.toLocaleString("de-DE")} / ${total.toLocaleString("de-DE")}) …`);
-        await new Promise(resolve=>setTimeout(resolve,0));
-      }
-      if(!best) throw new Error("Für die Rechteck-Eckpunkte konnten keine Werte interpoliert werden.");
+
+      worker=new Worker(new URL("sofistik-worker.js", document.currentScript?.src || location.href));
+      const result=await new Promise((resolve,reject)=>{
+        worker.onmessage=(event)=>{
+          const msg=event.data || {};
+          if(msg.type==="progress") this.setProgress(msg.percent,msg.message);
+          else if(msg.type==="result") resolve(msg.data);
+          else if(msg.type==="error") reject(new Error(msg.message || "Unbekannter Fehler im Berechnungsprozess."));
+        };
+        worker.onerror=(event)=>reject(new Error("Der Hintergrund-Berechnungsprozess ist abgebrochen. Bitte Eingabedaten und Browserkonsole prüfen."));
+        worker.postMessage({text:raw,L,S,step,unit});
+      });
+      const {points,best,valid,count,xmin,xmax,ymin,ymax}=result;
       this.setProgress(96,"Berechnung abgeschlossen – Ergebnis wird angezeigt …");
-      this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${d.count} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht. Die Grafik wird anschließend aufgebaut.`;
+      this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${count.toLocaleString("de-DE")} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht. Die Grafik wird anschließend aufgebaut.`;
       this.$("sv-ergebnis").innerHTML=`
         <div class="kennwerte"><div style="font-size:1.05rem;font-weight:700">Größte Verwindung: ${best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</div>
         <p>Rechteck: ${L} m × ${S} m · Startpunkt X = ${best.x.toLocaleString("de-DE")} m, Y = ${best.y.toLocaleString("de-DE")} m</p></div>
@@ -376,23 +362,23 @@ class SofistikAuswertung {
         <tr><td>4</td><td>${(best.x+L).toFixed(3)}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.e.toFixed(3)}</td></tr></tbody></table>
         <p class="hinweis">t = |(${best.e.toFixed(3)} − ${best.c.toFixed(3)}) − (${best.b.toFixed(3)} − ${best.a.toFixed(3)})| mm</p>
         <div class="sv-grafik-ladehinweis" aria-live="polite">Maximale Verwindung ist berechnet. Die grafische Darstellung wird jetzt separat aufgebaut …</div>`;
-      // Das Ergebnis zuerst tatsächlich zeichnen lassen, bevor die aufwendige Grafik startet.
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const d={points};
       const grafik=document.createElement("div");
       grafik.innerHTML=this.zeichnung(d,best,L,S);
       const ladehinweis=this.$("sv-ergebnis").querySelector(".sv-grafik-ladehinweis");
       if(ladehinweis) ladehinweis.replaceWith(grafik.firstElementChild);
-      await this.zeichneStuetzpunkte(d.points);
+      await this.zeichneStuetzpunkte(points);
       this.aktiviereGrafik();
-      this.$("sv-dateninfo").textContent=`${d.count} gültige Punkte · ${d.points.length} Stützpunkte (unregelmäßiges Netz) · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
+      this.$("sv-dateninfo").textContent=`${count.toLocaleString("de-DE")} gültige Punkte · ${points.length.toLocaleString("de-DE")} Stützpunkte (unregelmäßiges Netz) · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
       this.setProgress(100,"Fertig.");
     } catch(e) {
       this.$("sv-status").innerHTML=`<span class="fehler">${e.message}</span>`;
       this.$("sv-ergebnis").innerHTML="";
       this.setProgress(100,"Berechnung mit Fehler beendet.");
     } finally {
+      if(worker) worker.terminate();
       this.busy=false; button.disabled=false; clear.disabled=false;
-      // Balken kurz sichtbar lassen, damit 100 % wahrgenommen werden; danach ausblenden.
       setTimeout(()=>{ if(!this.busy) progress.hidden=true; },1800);
     }
   }
