@@ -38,41 +38,69 @@ async function parse(text,unit){
 }
 
 async function triangulate(points){
-  const pts=points.map(p=>({x:p.x,y:p.y,z:p.z}));
-  const minX=Math.min(...pts.map(p=>p.x)),maxX=Math.max(...pts.map(p=>p.x));
-  const minY=Math.min(...pts.map(p=>p.y)),maxY=Math.max(...pts.map(p=>p.y));
-  const d=Math.max(maxX-minX,maxY-minY)||1,cx=(minX+maxX)/2,cy=(minY+maxY)/2,n=pts.length;
-  pts.push({x:cx-20*d,y:cy-10*d,z:0},{x:cx,y:cy+20*d,z:0},{x:cx+20*d,y:cy-10*d,z:0});
-  let tris=[[n,n+1,n+2]];
-  const circum=(a,b,c)=>{
+  // Deterministische Zufallsreihenfolge vermeidet ungünstige Einfügefolgen
+  // (z.B. zeilenweise sortierte SOFiSTiK-Knoten), die Bowyer-Watson stark bremsen.
+  const ordered=points.slice();
+  let seed=2463534242;
+  const rand=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296;};
+  for(let i=ordered.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[ordered[i],ordered[j]]=[ordered[j],ordered[i]];}
+
+  const minX=Math.min(...ordered.map(p=>p.x)),maxX=Math.max(...ordered.map(p=>p.x));
+  const minY=Math.min(...ordered.map(p=>p.y)),maxY=Math.max(...ordered.map(p=>p.y));
+  const d=Math.max(maxX-minX,maxY-minY)||1,cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+  const pts=ordered.concat([
+    {x:cx-20*d,y:cy-10*d,z:0},
+    {x:cx,y:cy+20*d,z:0},
+    {x:cx+20*d,y:cy-10*d,z:0}
+  ]);
+  const circle=(a,b,c)=>{
     const A=b.x-a.x,B=b.y-a.y,C=c.x-a.x,D=c.y-a.y;
     const E=A*(a.x+b.x)+B*(a.y+b.y),F=C*(a.x+c.x)+D*(a.y+c.y);
-    const den=2*(A*(c.y-a.y)-B*(c.x-a.x));if(Math.abs(den)<1e-12)return null;
-    const x=((c.y-b.y)*E-(b.y-a.y)*F)/den,y=((b.x-a.x)*F-(c.x-b.x)*E)/den;
-    return{x,y,r2:(x-a.x)**2+(y-a.y)**2};
+    const den=2*(A*(c.y-a.y)-B*(c.x-a.x));
+    if(Math.abs(den)<1e-14)return null;
+    const x=((c.y-a.y)*E-(b.y-a.y)*F)/den;
+    const y=((b.x-a.x)*F-(c.x-a.x)*E)/den;
+    return {x,y,r2:(x-a.x)**2+(y-a.y)**2};
   };
+  const makeTri=(ia,ib,ic)=>{
+    const cc=circle(pts[ia],pts[ib],pts[ic]);
+    return cc?{ia,ib,ic,cx:cc.x,cy:cc.y,r2:cc.r2}:null;
+  };
+  let tris=[makeTri(points.length,points.length+1,points.length+2)].filter(Boolean);
+  const n=points.length;
   for(let pi=0;pi<n;pi++){
-    const p=pts[pi],bad=[],badSet=new Set();
+    const p=pts[pi],bad=[],boundary=new Map();
     for(let ti=0;ti<tris.length;ti++){
-      const t=tris[ti],cc=circum(pts[t[0]],pts[t[1]],pts[t[2]]);
-      if(cc&&(p.x-cc.x)**2+(p.y-cc.y)**2<=cc.r2+1e-8){bad.push(ti);badSet.add(ti);}
-    }
-    const edges=[],edgeMap=new Map();
-    for(const ti of bad){
-      const t=tris[ti];
-      for(const e of [[t[0],t[1]],[t[1],t[2]],[t[2],t[0]]]){
-        const reverse=`${e[1]},${e[0]}`,key=`${e[0]},${e[1]}`;
-        if(edgeMap.has(reverse)){const idx=edgeMap.get(reverse);edges[idx]=null;edgeMap.delete(reverse);}
-        else{edgeMap.set(key,edges.length);edges.push(e);}
+      const t=tris[ti],dx=p.x-t.cx,dy=p.y-t.cy;
+      if(dx*dx+dy*dy<=t.r2+Math.max(1,t.r2)*1e-12){
+        bad.push(ti);
+        for(const [a,b] of [[t.ia,t.ib],[t.ib,t.ic],[t.ic,t.ia]]){
+          const lo=Math.min(a,b),hi=Math.max(a,b),key=lo+":"+hi;
+          const item=boundary.get(key);
+          if(item)item.count++;
+          else boundary.set(key,{a,b,count:1});
+        }
       }
     }
-    tris=tris.filter((_,i)=>!badSet.has(i));
-    for(const e of edges)if(e)tris.push([e[0],e[1],pi]);
-    if((pi+1)%50===0||pi===n-1){progress(5+25*(pi+1)/n,`Trianguliere Stützpunkte im Hintergrund (${pi+1} / ${n}) …`);await pause();}
+    const removed=new Uint8Array(tris.length);
+    for(const i of bad)removed[i]=1;
+    const kept=[];
+    for(let i=0;i<tris.length;i++)if(!removed[i])kept.push(tris[i]);
+    for(const edge of boundary.values()){
+      if(edge.count!==1)continue;
+      const tri=makeTri(edge.a,edge.b,pi);
+      if(tri)kept.push(tri);
+    }
+    tris=kept;
+    if((pi+1)%25===0||pi===n-1){
+      progress(5+25*(pi+1)/n,`Trianguliere Stützpunkte (${pi+1} / ${n}) …`);
+      await pause();
+    }
   }
-  return tris.filter(t=>t.every(i=>i<n)).map(t=>t.map(i=>pts[i]));
+  return tris
+    .filter(t=>t.ia<n&&t.ib<n&&t.ic<n)
+    .map(t=>[pts[t.ia],pts[t.ib],pts[t.ic]]);
 }
-
 async function buildIndex(points,triangles){
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);

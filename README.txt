@@ -1,16 +1,13 @@
-SOFiSTiK – Web-Worker-Austauschdateien
+SOFiSTiK – optimierte Web-Worker-Dateien
 
 Dateien:
-- sofistik.js: aktualisierte Oberfläche; startet und überwacht den Hintergrund-Worker.
-- sofistik-worker.js: führt Einlesen, Triangulation, Suchindex und Suche nach dem Maximum getrennt von der Oberfläche aus.
-- style.css: unverändert übernommen; nur zur vollständigen Austauschsammlung beigefügt.
+- sofistik-worker.js: optimierte Delaunay-Triangulation (deterministisch gemischte Punktreihenfolge, vorab berechnete Umkreise, effizientere Randkantenermittlung)
+- sofistik.js: Hauptdatei, unverändert gegenüber der bisherigen Web-Worker-Version
+- style.css: unverändert
 
 Einbau:
-1. Beide JavaScript-Dateien in denselben Ordner wie index.html legen.
-2. Die vorhandene sofistik.js durch diese sofistik.js ersetzen.
-3. sofistik-worker.js zusätzlich neben index.html ablegen.
-4. style.css muss nicht ersetzt werden, da sie unverändert ist.
+1. sofistik.js ersetzen.
+2. sofistik-worker.js ersetzen und im selben Ordner wie index.html ablegen.
+3. style.css ist nicht zu ersetzen, liegt hier nur der Vollständigkeit halber bei.
 
-Wichtig:
-Web Worker funktionieren je nach Browser nicht zuverlässig, wenn index.html direkt per Doppelklick als file:// geöffnet wird.
-Dann die Anwendung über einen lokalen Webserver (z. B. localhost) oder über den Webserver bereitstellen, auf dem sie ohnehin läuft.
+Die Optimierung reduziert den Aufwand bei ungünstig sortierten Punktfolgen. Die Berechnung bleibt eine Delaunay-Triangulation; sie ist weiterhin von Punktverteilung und Suchraster abhängig.
