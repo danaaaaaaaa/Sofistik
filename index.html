@@ -117,7 +117,7 @@
             <label><span>Nummerierung</span><select id="mo-nummer"><option value="element">je Bauteil (101, 201 …)</option><option value="fort">fortlaufend ab 1</option></select></label>
             <label data-nur="mo-fmt=spt"><span>Materialnummer MNR</span><input type="text" id="mo-sofMnr" value="1"></label>
             <label data-nur="mo-fmt=spt"><span>Bewehrungsmaterial MBW (leer = weglassen)</span><input type="text" id="mo-sofMbw"></label>
-            <label data-nur="mo-fmt=spt"><span>Z-Achse in Sofistik nach unten</span><select id="mo-zachse"><option value="x">Drehung um X (y und z umkehren)</option><option value="y">Drehung um Y (x und z umkehren)</option><option value="aus">nicht umrechnen (z nach oben)</option></select></label>
+            <label><span>Z-Achse wie in Sofistik (nach unten)</span><select id="mo-zachse"><option value="x">Drehung um X (y und z umkehren)</option><option value="y">Drehung um Y (x und z umkehren)</option><option value="aus">nicht umrechnen (z nach oben)</option></select></label>
             <label data-nur="mo-fmt=spt"><span>Netzdichte HMIN [m]</span><input type="text" id="mo-sofHmin" value="0.5"></label>
             <label data-nur="mo-fmt=spt"><span>Toleranz TOLG / TOLN [m]</span><input type="text" id="mo-sofTol" value="0.01"></label>
             <label data-nur="mo-fmt=spt"><span>MESH</span><input type="text" id="mo-sofMesh" value="1.0"></label>
@@ -129,7 +129,7 @@
           </div>
             <p><button type="button" id="mo-alle-komplett" data-nur="mo-fmt=spt">Kompletter SOFiMSHC-Block</button>
               <button type="button" id="mo-alle-punkte">Nur Punkte</button> <button type="button" id="mo-alle-flaechen">Nur Flächen</button> <span id="mo-kopiert" class="hinweis"></span></p>
-            <p class="hinweis">Punkte = SPT, Flächen = SLN (Randlinien) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung aus den Liniennummern). Gruppen: frei = Bauteil, Überlappung = Bauteil + 10. Die Materialnummern müssen zum AQUA-Block passen. SPT werden in Sofistik-Koordinaten ausgegeben (z nach unten, durch Drehung um die gewählte Achse); Ansicht und Tabellen zeigen die Modellkoordinaten (z nach oben).</p>
+            <p class="hinweis">Punkte = SPT, Flächen = SLN (Randlinien) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung aus den Liniennummern). Gruppen: frei = Bauteil, Überlappung = Bauteil + 10. Die Materialnummern müssen zum AQUA-Block passen. Ausgabe, Tabellen, Punktbeschriftung und Achsenkreuz verwenden die Sofistik-Achsen (z nach unten, durch Drehung um die gewählte Achse); das Modell ist zur besseren Lesbarkeit aufrecht gezeichnet.</p>
           </div>
           <details class="auszug">
             <summary>Koordinatentabellen je Bauteil (Zeile anklicken markiert den Punkt in der Ansicht)</summary>
@@ -220,7 +220,7 @@
             <label><span>Nummerierung</span><select id="ra-nummer"><option value="element">je Bauteil (101, 201 …)</option><option value="fort">fortlaufend ab 1</option></select></label>
             <label data-nur="ra-fmt=spt"><span>Materialnummer MNR</span><input type="text" id="ra-sofMnr" value="1"></label>
             <label data-nur="ra-fmt=spt"><span>Bewehrungsmaterial MBW (leer = weglassen)</span><input type="text" id="ra-sofMbw"></label>
-            <label data-nur="ra-fmt=spt"><span>Z-Achse in Sofistik nach unten</span><select id="ra-zachse"><option value="x">Drehung um X (y und z umkehren)</option><option value="y">Drehung um Y (x und z umkehren)</option><option value="aus">nicht umrechnen (z nach oben)</option></select></label>
+            <label><span>Z-Achse wie in Sofistik (nach unten)</span><select id="ra-zachse"><option value="x">Drehung um X (y und z umkehren)</option><option value="y">Drehung um Y (x und z umkehren)</option><option value="aus">nicht umrechnen (z nach oben)</option></select></label>
             <label data-nur="ra-fmt=spt"><span>Netzdichte HMIN [m]</span><input type="text" id="ra-sofHmin" value="0.5"></label>
             <label data-nur="ra-fmt=spt"><span>Toleranz TOLG / TOLN [m]</span><input type="text" id="ra-sofTol" value="0.01"></label>
             <label data-nur="ra-fmt=spt"><span>MESH</span><input type="text" id="ra-sofMesh" value="1.0"></label>
@@ -232,7 +232,7 @@
           </div>
             <p><button type="button" id="ra-alle-komplett" data-nur="ra-fmt=spt">Kompletter SOFiMSHC-Block</button>
               <button type="button" id="ra-alle-punkte">Nur Punkte</button> <button type="button" id="ra-alle-flaechen">Nur Flächen</button> <span id="ra-kopiert" class="hinweis"></span></p>
-            <p class="hinweis">Punkte = SPT, Flächen = SLN (Randlinien) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung aus den Liniennummern). Gruppen: frei = Bauteil, Überlappung = Bauteil + 10. Die Materialnummern müssen zum AQUA-Block passen. SPT werden in Sofistik-Koordinaten ausgegeben (z nach unten, durch Drehung um die gewählte Achse); Ansicht und Tabellen zeigen die Modellkoordinaten (z nach oben).</p>
+            <p class="hinweis">Punkte = SPT, Flächen = SLN (Randlinien) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung aus den Liniennummern). Gruppen: frei = Bauteil, Überlappung = Bauteil + 10. Die Materialnummern müssen zum AQUA-Block passen. Ausgabe, Tabellen, Punktbeschriftung und Achsenkreuz verwenden die Sofistik-Achsen (z nach unten, durch Drehung um die gewählte Achse); das Modell ist zur besseren Lesbarkeit aufrecht gezeichnet.</p>
           </div>
           <details class="auszug">
             <summary>Koordinatentabellen je Bauteil (Zeile anklicken markiert den Punkt in der Ansicht)</summary>

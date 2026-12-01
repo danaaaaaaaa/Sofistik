@@ -293,7 +293,7 @@ class Rahmenbauwerk {
 
 /** Zeichnung: Grundriss (X–Y) und Ansicht (X–Z) der Mittelflächen; Überlappungsbereiche gestrichelt/orange. */
 class ModellZeichnung {
-  constructor(cvGrundriss, cvAnsicht) { this.cg = cvGrundriss; this.ca = cvAnsicht; }
+  constructor(cvGrundriss, cvAnsicht) { this.cg = cvGrundriss; this.ca = cvAnsicht; this.zachse = "x"; }
 
   /** @param {object} erg Ergebnis, @param {number} sel markierte Punktnummer, @param {Object<string,boolean>} sichtbar Gruppensichtbarkeit */
   zeichne(erg, sel, sichtbar) {
@@ -331,6 +331,30 @@ class ModellZeichnung {
     const gew = erg.bauteile.flatMap(b => b.punkte).find(p => p.nr === sel);
     if (gew) { g.strokeStyle = "#e60023"; g.lineWidth = 2; g.beginPath(); g.arc(X(koord(gew)), Y(koord(gew)), 6, 0, 7); g.stroke(); }
     g.fillStyle = "#555"; g.textAlign = "left"; g.fillText(titel, 6, 12);
+    this._achsenzeichen(g, w, ia, iv);
+  }
+
+  /**
+   * Zeichnet die Sofistik-Achsen (X, Y, Z) in der Lage zur Zeichnung oben rechts: Pfeil, wenn die Achse in der Zeichenebene liegt,
+   * sonst Kreis mit Punkt (zeigt zum Betrachter) bzw. Kreuz (zeigt vom Betrachter weg).
+   * Grundriss: Betrachter oben (+z); Ansicht (X–Z): Betrachter bei −y.
+   */
+  _achsenzeichen(g, w, ia, iv) {
+    const ox = w - 44, oy = 44, achsen = ModellSeite.sofiAchsen(this.zachse), zumBetrachter = iv === 1 ? 2 : 1, vorz = iv === 1 ? 1 : -1;
+    g.font = "bold 11px sans-serif"; g.lineWidth = 1.5; g.textAlign = "left";
+    for (const [n, v, f] of [["X", achsen.X, "#c0392b"], ["Y", achsen.Y, "#27ae60"], ["Z", achsen.Z, "#2980b9"]]) {
+      g.strokeStyle = g.fillStyle = f;
+      const dx = v[ia], dy = v[iv];
+      if (Math.abs(dx) + Math.abs(dy) > 0.5) {
+        g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + dx * 26, oy - dy * 26); g.stroke();
+        g.fillText(n, ox + dx * 31 - 3, oy - dy * 31 + 4);
+      } else {
+        g.beginPath(); g.arc(ox, oy, 6, 0, 7); g.stroke();
+        if (v[zumBetrachter] * vorz > 0) { g.beginPath(); g.arc(ox, oy, 1.8, 0, 7); g.fill(); }
+        else { g.beginPath(); g.moveTo(ox - 3.5, oy - 3.5); g.lineTo(ox + 3.5, oy + 3.5); g.moveTo(ox + 3.5, oy - 3.5); g.lineTo(ox - 3.5, oy + 3.5); g.stroke(); }
+        g.fillText(n, ox + 8, oy - 8);
+      }
+    }
   }
 }
 
@@ -343,7 +367,7 @@ class Modell3D {
   static STANDARD = { az: -35 * Math.PI / 180, el: 25 * Math.PI / 180, zoom: 1 };
 
   constructor(canvas) {
-    this.cv = canvas; this.erg = null; this.sel = null; this.nummern = false; this.modus = "volumen"; this.sichtbar = {};
+    this.cv = canvas; this.erg = null; this.sel = null; this.nummern = false; this.modus = "volumen"; this.sichtbar = {}; this.zachse = "x";
     Object.assign(this, Modell3D.STANDARD);
     this._ereignisse();
     if (window.ResizeObserver) new ResizeObserver(() => this.zeichne()).observe(canvas);
@@ -409,7 +433,7 @@ class Modell3D {
         if (this.nummern) { g.fillStyle = "#222"; g.fillText(p.nr, q.x + 3, q.y - 3); }
         if (p.nr === this.sel) {
           g.strokeStyle = "#e60023"; g.lineWidth = 2; g.beginPath(); g.arc(q.x, q.y, 7, 0, 7); g.stroke();
-          g.fillStyle = "#e60023"; g.font = "bold 11px sans-serif"; g.fillText(`${p.nr}  (${fmt(p.x, 2)} | ${fmt(p.y, 2)} | ${fmt(p.z, 2)})`, q.x + 10, q.y - 8);
+          g.fillStyle = "#e60023"; g.font = "bold 11px sans-serif"; g.fillText(`${p.nr}  (${ModellSeite.sofiKoord([p.x, p.y, p.z], this.zachse).map(v => fmt(v, 2)).join(" | ")})`, q.x + 10, q.y - 8);
           g.font = "10px sans-serif";
         }
       }
@@ -423,11 +447,11 @@ class Modell3D {
     return `rgb(${v[0]},${v[1]},${v[2]})`;
   }
 
-  /** Achsenkreuz unten links */
+  /** Achsenkreuz unten links: die Sofistik-Achsen (bei „z nach unten“ zeigt Z nach unten), das Modell bleibt aufrecht gezeichnet */
   _achsen(g, h) {
-    const o = { x: 34, y: h - 30 };
+    const o = { x: 34, y: h - 30 }, achsen = ModellSeite.sofiAchsen(this.zachse);
     g.font = "bold 11px sans-serif"; g.lineWidth = 1.5;
-    for (const [n, v, f] of [["X", [1, 0, 0], "#c0392b"], ["Y", [0, 1, 0], "#27ae60"], ["Z", [0, 0, 1], "#2980b9"]]) {
+    for (const [n, v, f] of [["X", achsen.X, "#c0392b"], ["Y", achsen.Y, "#27ae60"], ["Z", achsen.Z, "#2980b9"]]) {
       const k = this._kam(...v);
       g.strokeStyle = g.fillStyle = f; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(o.x + k.u * 22, o.y - k.s * 22); g.stroke();
       g.fillText(n, o.x + k.u * 27 - 3, o.y - k.s * 27 + 4);
@@ -579,6 +603,8 @@ class ModellSeite {
   }
 
   _zeichneAlles() {
+    const art = this.modell().zachse;                               // Achsensymbole und Beschriftung in Sofistik-Achsen
+    this.zeichnung.zachse = art; this.ansicht3d.zachse = art;
     this.zeichnung.zeichne(this.erg, this.sel, this.sichtbar); this.ansicht3d.setze(this.erg, this.sel, this.sichtbar);
   }
 
@@ -616,12 +642,13 @@ class ModellSeite {
 
   /** Koordinatentabellen je Bauteil: Punkte und Flächen (Auszug für andere Programme) */
   _tabellen(erg) {
-    let h = "";
+    const art = this.modell().zachse;
+    let h = `<p class="hinweis">Koordinaten in Sofistik-Achsen (${art === "aus" ? "z nach oben" : "z nach unten"}), wie in der SPT-Ausgabe.</p>`;
     erg.bauteile.forEach((b, i) => {
       h += `<h4 class="koord-titel">${b.name} <small>t = ${fmt(b.t, 2)} m</small></h4>`;
       h += `<table class="koord"><tr><th colspan="3" style="text-align:left">Punkte</th><th><button type="button" class="kopieren" data-teil="${i}" data-art="punkte">Kopieren</button></th></tr>`;
       h += "<tr><th>Nr</th><th>X [m]</th><th>Y [m]</th><th>Z [m]</th></tr>";
-      for (const p of b.punkte) h += `<tr class="pkt" data-nr="${p.nr}"><td>${p.nr}</td><td>${fmt(p.x, 3)}</td><td>${fmt(p.y, 3)}</td><td>${fmt(p.z, 3)}</td></tr>`;
+      for (const p of b.punkte) h += `<tr class="pkt" data-nr="${p.nr}"><td>${p.nr}</td>${ModellSeite.sofiKoord([p.x, p.y, p.z], art).map(v => `<td>${fmt(v, 3)}</td>`).join("")}</tr>`;
       h += "</table>";
       h += `<table class="koord"><tr><th colspan="3" style="text-align:left">Flächen</th><th><button type="button" class="kopieren" data-teil="${i}" data-art="flaechen">Kopieren</button></th></tr>`;
       h += "<tr><th>Nr</th><th>Gruppe</th><th>Punkte</th><th>A [m²]</th></tr>";
@@ -653,6 +680,11 @@ class ModellSeite {
    */
   static sofiKoord([x, y, zz], art) {
     return art === "x" ? [x, -y, -zz] : art === "y" ? [-x, y, -zz] : [x, y, zz];
+  }
+
+  /** Richtungen der Sofistik-Achsen X, Y, Z im Modell (z nach oben); die Umrechnung ist ihre eigene Umkehrung (nur Vorzeichenwechsel). */
+  static sofiAchsen(art) {
+    return { X: ModellSeite.sofiKoord([1, 0, 0], art), Y: ModellSeite.sofiKoord([0, 1, 0], art), Z: ModellSeite.sofiKoord([0, 0, 1], art) };
   }
 
   /**
@@ -723,7 +755,7 @@ class ModellSeite {
       return [...this._sofiKopf(m), "", ...s.spt, "", ...s.sln, "", ...s.sar, "", "ENDE"].join("\n");
     }
     if (art === "flaechen") return bauteile.flatMap(b => b.flaechen.map(f => [f.nr, f.grp, z(f.t, 3), ...f.pn].join("\t"))).join("\n");
-    return bauteile.flatMap(b => b.punkte.map(p => [p.nr, z(p.x, 4), z(p.y, 4), z(p.z, 4)].join("\t"))).join("\n");
+    return bauteile.flatMap(b => b.punkte.map(p => [p.nr, ...ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(v => z(v, 4))].join("\t"))).join("\n");
   }
 
   async _kopiere(i, art) {
