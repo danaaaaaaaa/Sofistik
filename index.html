@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- iPhone: als App auf dem Home-Bildschirm nutzbar -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sofistik">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1f4e79">
+  <title>Sofistik-Modellierung</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1><a href="#modellierung" id="home" title="Zum Widerlager">Sofistik-Modellierung</a></h1>
+    <span id="bereich-titel"></span>
+    <span class="kopf-verlauf" id="kopf-verlauf" hidden>
+      <button type="button" id="kopf-undo" title="Rückgängig" aria-label="Rückgängig" disabled>↶</button>
+      <button type="button" id="kopf-redo" title="Wiederherstellen" aria-label="Wiederherstellen" disabled>↷</button>
+    </span>
+  </header>
+
+  <main>
+    <!-- ===== Modellierung: Widerlager ===== -->
+    <section id="tab-modellierung" class="seite">
+      <div class="eingabe">
+        <nav class="unternav"><a href="#modellierung" class="aktiv">Widerlager</a><a href="#rahmen">Rahmen</a></nav>
+        <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="mo-slots"></div></div>
+        <h2>Betonwiderlager <button type="button" class="info" data-info="modWiderlager">i</button></h2>
+        <p class="hinweis">Schalenmodell: Jedes Bauteil wird in seiner Mittelfläche definiert, die Dicke ergibt den Volumenkörper. Z nach oben, Y quer zur Brückenachse (Mitte = 0), X = 0 an der Vorderseite der Widerlagerwand. Alle Maße in m.</p>
+        <h3>Bodenplatte</h3>
+        <div class="raster">
+          <label><span>Breite quer B [m]</span><input type="number" id="mo-bpB" value="12" min="0" step="any"></label>
+          <label><span>Dicke d [m]</span><input type="number" id="mo-bpD" value="1.5" min="0" step="any"></label>
+          <label><span>Vorsprung vor der Wand [m]</span><input type="number" id="mo-bpLv" value="1.5" min="0" step="any"></label>
+          <label><span>Länge hinter der Wand [m]</span><input type="number" id="mo-bpLh" value="4.5" min="0" step="any"></label>
+        </div>
+        <h3>Widerlagerwand</h3>
+        <div class="raster">
+          <label><span>Dicke [m]</span><input type="number" id="mo-wwT" value="2" min="0" step="any"></label>
+          <label><span>Höhe über OK Bodenplatte [m]</span><input type="number" id="mo-wwH" value="6" min="0" step="any"></label>
+          <label><span>Breite quer [m]</span><input type="number" id="mo-wwB" value="10.5" min="0" step="any"></label>
+        </div>
+        <h3>Kammerwand</h3>
+        <div class="raster">
+          <label><span>Kammerwand</span><select id="mo-kwAn"><option value="ja">vorhanden</option><option value="nein">nicht vorhanden</option></select></label>
+          <label data-nur="mo-kwAn=ja"><span>Dicke [m]</span><input type="number" id="mo-kwT" value="0.6" min="0" step="any"></label>
+          <label data-nur="mo-kwAn=ja"><span>Höhe über OK Widerlagerwand [m]</span><input type="number" id="mo-kwH" value="2" min="0" step="any"></label>
+          <label class="cb" data-nur="mo-kwAn=ja" style="grid-column:1 / -1"><input type="checkbox" id="mo-kwBue"> Rückseite der Kammerwand bündig mit Rückseite der Widerlagerwand</label>
+          <label data-nur="mo-kwAn=ja;mo-kwBue=aus"><span>Mittelebene bei x [m]</span><input type="number" id="mo-kwX" placeholder="Mitte Widerlagerwand" step="any"></label>
+        </div>
+        <h3>Flügelwände</h3>
+        <div class="raster">
+          <label><span>Anordnung</span><select id="mo-fwAn"><option value="beide">beidseitig</option><option value="plus">nur +Y</option><option value="minus">nur −Y</option><option value="keine">keine</option></select></label>
+          <label data-nur="mo-fwAn=!keine"><span>Länge entlang der Wand [m]</span><input type="number" id="mo-fwL" value="4.5" min="0" step="any"></label>
+          <label data-nur="mo-fwAn=!keine"><span>Dicke [m]</span><input type="number" id="mo-fwT" value="0.8" min="0" step="any"></label>
+          <label data-nur="mo-fwAn=!keine"><span>Höhe am Anschluss [m]</span><input type="number" id="mo-fwH1" value="8" min="0" step="any"></label>
+          <label data-nur="mo-fwAn=!keine"><span>Höhe am freien Ende [m]</span><input type="number" id="mo-fwH2" value="3" min="0" step="any"></label>
+          <label data-nur="mo-fwAn=!keine"><span>Winkel nach außen [°] (0 = parallel)</span><input type="number" id="mo-fwW" value="0" min="0" max="89" step="any"></label>
+          <label data-nur="mo-fwAn=!keine"><span>Außenkante beginnt bei x [m]</span><input type="number" id="mo-fwX" placeholder="Wandrückseite" step="any"></label>
+        </div>
+        <h3>Weitere Angaben</h3>
+        <div class="raster">
+          <label><span>Wichte Beton [kN/m³]</span><input type="number" id="mo-gamma" value="25" min="0" step="any"></label>
+          <label><span>Z = 0 an</span><select id="mo-zref"><option value="uk">UK Bodenplatte</option><option value="ok">OK Bodenplatte</option></select></label>
+          <label><span>+X zeigt</span><select id="mo-xrichtung"><option value="hinten">zur Hinterfüllung</option><option value="bruecke">zur Brücke</option></select></label>
+        </div>
+        <button type="button" id="mo-beispiel">Beispiel laden</button>
+      </div>
+      <div class="ergebnisse">
+        <canvas id="mo-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
+        <p class="hinweis">3D: Ziehen = drehen, Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen.
+          <button type="button" data-ansicht3d="-35,25">Isometrie</button> <button type="button" data-ansicht3d="0,90">Grundriss</button>
+          <button type="button" data-ansicht3d="0,0">Vorn (X–Z)</button> <button type="button" data-ansicht3d="90,0">Seite (Y–Z)</button>
+          <select id="mo-darst"><option value="volumen">Volumenkörper (Mittelfläche ± t/2)</option><option value="flaeche">Mittelflächen</option></select>
+          <label class="cb"><input type="checkbox" id="mo-3d-nr"> Punktnummern</label></p>
+        <h3>Gruppen ein-/ausblenden</h3>
+        <div id="mo-gruppen" class="gruppen"></div>
+        <canvas id="mo-grundriss" style="height:240px"></canvas>
+        <canvas id="mo-ansicht" style="height:240px"></canvas>
+        <div id="mo-kennwerte"></div>
+        <details class="auszug">
+          <summary>Koordinatenauszug zum Kopieren (z. B. Sofistik)</summary>
+          <div class="raster">
+            <label><span>Format</span><select id="mo-fmt"><option value="tab">Tabelle (Tab-getrennt)</option><option value="spt">SOFiMSHC (SPT, SLN, SAR)</option></select></label>
+            <label data-nur="mo-fmt=tab"><span>Dezimalzeichen</span><select id="mo-dez"><option value="komma">Komma</option><option value="punkt">Punkt</option></select></label>
+            <label><span>Nummerierung</span><select id="mo-nummer"><option value="element">je Bauteil (101, 201 …)</option><option value="fort">fortlaufend ab 1</option></select></label>
+            <label data-nur="mo-fmt=spt"><span>Materialnummer MNR</span><input type="text" id="mo-sofMnr" value="1"></label>
+            <label data-nur="mo-fmt=spt"><span>Bewehrungsmaterial MBW (leer = weglassen)</span><input type="text" id="mo-sofMbw"></label>
+            <label class="cb" data-nur="mo-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="mo-sofMctl"> Regelmäßige Vernetzung (MCTL REGM) ausgeben</label>
+            <label class="cb" data-nur="mo-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="mo-sofBett"> Gebettete Bauteile (Bodenplatte): Bettung CB / CT ausgeben</label>
+            <label data-nur="mo-fmt=spt;mo-sofBett=an"><span>CB (Bettung quer, z. B. #ks_V)</span><input type="text" id="mo-sofCB"></label>
+            <label data-nur="mo-fmt=spt;mo-sofBett=an"><span>CT (Bettung tangential, z. B. #ks_H)</span><input type="text" id="mo-sofCT"></label>
+          </div>
+          <p><button type="button" id="mo-alle-punkte">Alle Punkte kopieren</button> <button type="button" id="mo-alle-flaechen">Alle Flächen kopieren</button> <button type="button" id="mo-alle-komplett" data-nur="mo-fmt=spt">Kompletter SOFiMSHC-Block</button> <span id="mo-kopiert" class="hinweis"></span></p>
+          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke und Umrandung „SARB TYP AUS NL“, negatives Vorzeichen = Linie gegen ihre Richtung); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
+          <div id="mo-tabellen"></div>
+        </details>
+      </div>
+      </section>
+
+    <!-- ===== Modellierung: Rahmen ===== -->
+    <section id="tab-rahmen" class="seite">
+      <div class="eingabe">
+        <nav class="unternav"><a href="#modellierung">Widerlager</a><a href="#rahmen" class="aktiv">Rahmen</a></nav>
+        <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="ra-slots"></div></div>
+        <h2>Rahmenbauwerk <button type="button" class="info" data-info="modRahmen">i</button></h2>
+        <p class="hinweis">Schalenmodell: Mittelflächen in den Systemlinien der Wände, Sohle/Fundament und Decke, die Dicke ergibt den Volumenkörper. Querschnitt in der X–Z-Ebene (X = 0 an der linken Innenkante), Z nach oben, Y = Bauwerkslänge (0 bis L). Alle Maße in m.</p>
+        <div class="raster">
+          <label style="grid-column:1 / -1"><span>Art</span><select id="ra-art"><option value="voll">Vollrahmen (mit Sohlplatte)</option><option value="halb">Halbrahmen (Wände auf Fundamenten)</option></select></label>
+        </div>
+        <h3>Abmessungen</h3>
+        <div class="raster">
+          <label><span>Lichte Weite [m]</span><input type="number" id="ra-W" value="8" min="0" step="any"></label>
+          <label><span>Lichte Höhe [m]</span><input type="number" id="ra-H" value="5" min="0" step="any"></label>
+          <label><span>Länge des Bauwerks [m]</span><input type="number" id="ra-L" value="12" min="0" step="any"></label>
+          <label><span>Wanddicke [m]</span><input type="number" id="ra-tw" value="0.8" min="0" step="any"></label>
+          <label><span>Deckendicke [m]</span><input type="number" id="ra-dD" value="0.9" min="0" step="any"></label>
+        </div>
+        <h3 data-nur="ra-art=voll">Sohlplatte</h3>
+        <div class="raster" data-nur="ra-art=voll">
+          <label><span>Dicke [m]</span><input type="number" id="ra-dS" value="0.9" min="0" step="any"></label>
+          <label><span>Überstand über Wandachse [m]</span><input type="number" id="ra-so" value="0" min="0" step="any"></label>
+        </div>
+        <h3 data-nur="ra-art=halb">Fundamente (je Wand)</h3>
+        <div class="raster" data-nur="ra-art=halb">
+          <label><span>Höhe [m]</span><input type="number" id="ra-fh" value="1.2" min="0" step="any"></label>
+          <label><span>Überstand außen [m]</span><input type="number" id="ra-fa" value="0.5" min="0" step="any"></label>
+          <label><span>Überstand innen [m]</span><input type="number" id="ra-fi" value="0.5" min="0" step="any"></label>
+        </div>
+        <h3>Weitere Angaben</h3>
+        <div class="raster">
+          <label><span>Wichte Beton [kN/m³]</span><input type="number" id="ra-gamma" value="25" min="0" step="any"></label>
+          <label><span>Z = 0 an</span><select id="ra-zref"><option value="uk">Unterkante Bauwerk</option><option value="ok">OK Sohle / Fundament (lichte Höhe)</option></select></label>
+        </div>
+        <button type="button" id="ra-beispiel">Beispiel laden</button>
+      </div>
+      <div class="ergebnisse">
+        <canvas id="ra-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
+        <p class="hinweis">3D: Ziehen = drehen, Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen.
+          <button type="button" data-ansicht3d="-35,25">Isometrie</button> <button type="button" data-ansicht3d="0,90">Grundriss</button>
+          <button type="button" data-ansicht3d="0,0">Vorn (X–Z)</button> <button type="button" data-ansicht3d="90,0">Seite (Y–Z)</button>
+          <select id="ra-darst"><option value="volumen">Volumenkörper (Mittelfläche ± t/2)</option><option value="flaeche">Mittelflächen</option></select>
+          <label class="cb"><input type="checkbox" id="ra-3d-nr"> Punktnummern</label></p>
+        <h3>Gruppen ein-/ausblenden</h3>
+        <div id="ra-gruppen" class="gruppen"></div>
+        <canvas id="ra-grundriss" style="height:240px"></canvas>
+        <canvas id="ra-ansicht" style="height:240px"></canvas>
+        <div id="ra-kennwerte"></div>
+        <details class="auszug">
+          <summary>Koordinatenauszug zum Kopieren (z. B. Sofistik)</summary>
+          <div class="raster">
+            <label><span>Format</span><select id="ra-fmt"><option value="tab">Tabelle (Tab-getrennt)</option><option value="spt">SOFiMSHC (SPT, SLN, SAR)</option></select></label>
+            <label data-nur="ra-fmt=tab"><span>Dezimalzeichen</span><select id="ra-dez"><option value="komma">Komma</option><option value="punkt">Punkt</option></select></label>
+            <label><span>Nummerierung</span><select id="ra-nummer"><option value="element">je Bauteil (101, 201 …)</option><option value="fort">fortlaufend ab 1</option></select></label>
+            <label data-nur="ra-fmt=spt"><span>Materialnummer MNR</span><input type="text" id="ra-sofMnr" value="1"></label>
+            <label data-nur="ra-fmt=spt"><span>Bewehrungsmaterial MBW (leer = weglassen)</span><input type="text" id="ra-sofMbw"></label>
+            <label class="cb" data-nur="ra-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="ra-sofMctl"> Regelmäßige Vernetzung (MCTL REGM) ausgeben</label>
+            <label class="cb" data-nur="ra-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="ra-sofBett"> Gebettete Bauteile (Sohlplatte, Fundamente): Bettung CB / CT ausgeben</label>
+            <label data-nur="ra-fmt=spt;ra-sofBett=an"><span>CB (Bettung quer, z. B. #ks_V)</span><input type="text" id="ra-sofCB"></label>
+            <label data-nur="ra-fmt=spt;ra-sofBett=an"><span>CT (Bettung tangential, z. B. #ks_H)</span><input type="text" id="ra-sofCT"></label>
+          </div>
+          <p><button type="button" id="ra-alle-punkte">Alle Punkte kopieren</button> <button type="button" id="ra-alle-flaechen">Alle Flächen kopieren</button> <button type="button" id="ra-alle-komplett" data-nur="ra-fmt=spt">Kompletter SOFiMSHC-Block</button> <span id="ra-kopiert" class="hinweis"></span></p>
+          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke und Umrandung „SARB TYP AUS NL“, negatives Vorzeichen = Linie gegen ihre Richtung); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
+          <div id="ra-tabellen"></div>
+        </details>
+      </div>
+      </section>
+
+
+  </main>
+
+  <script src="util.js"></script>
+  <script src="slots.js"></script>
+  <script src="verlauf.js"></script>
+  <script src="trenner.js"></script>
+  <script src="sichtbar.js"></script>
+  <script src="info.js"></script>
+  <script src="modellierung.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

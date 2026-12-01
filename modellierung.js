@@ -1,0 +1,684 @@
+/**
+ * Modellierung: parametrische Bauteilgeometrie als Schalenmodell (wie für ein FE-Modell).
+ *
+ * Jedes Bauteil wird als ebene Mittelfläche definiert; zusammen mit der zugewiesenen Dicke ergibt sich der Volumenkörper
+ * (Mittelfläche ± Dicke/2). Die Mittelflächen reichen bis zur Mittelfläche des Nachbarbauteils; dadurch liegen Teile eines
+ * Bauteils im Volumen des Nachbarn. Jede Mittelfläche wird deshalb in
+ *   - freie Bereiche (Gruppe „<Bauteil>“) und
+ *   - Überlappungsbereiche (Gruppe „<Bauteil> Überlappungsbereich“)
+ * zerlegt. Beide Gruppen sind einzeln ein- und ausblendbar.
+ *
+ * Reihenfolge: Vek/Poly2 (Hilfen) → Schale (Bauteil) → Bauwerk (Zerlegung, Knoten, Körper) → Widerlager/Rahmenbauwerk (Parameter → Schalen)
+ * → ModellZeichnung/Modell3D (Darstellung) → ModellSeite (Oberfläche) mit den Reitern Widerlager und Rahmen.
+ */
+
+/** Kleine Vektorhilfen für 3D-Vektoren [x, y, z] */
+class Vek {
+  static dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  static cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  static add(a, b, f = 1) { return [a[0] + f * b[0], a[1] + f * b[1], a[2] + f * b[2]]; }
+  static mul(a, f) { return [a[0] * f, a[1] * f, a[2] * f]; }
+}
+
+/** Werkzeuge für konvexe Polygone in Ebenenkoordinaten [[s, v], …] (gegen den Uhrzeigersinn) */
+class Poly2 {
+  static EPS = 1e-9;
+  /** Fläche (positiv bei Umlauf gegen den Uhrzeigersinn) */
+  static flaeche(p) {
+    let a = 0;
+    p.forEach(([s1, v1], i) => { const [s2, v2] = p[(i + 1) % p.length]; a += s1 * v2 - s2 * v1; });
+    return a / 2;
+  }
+
+  /** Behält den Teil mit a·s + b·v ≤ c (Sutherland-Hodgman für konvexe Polygone). */
+  static clip(p, a, b, c) {
+    const out = [], e = Poly2.EPS;
+    p.forEach((P, i) => {
+      const Q = p[(i + 1) % p.length], fp = a * P[0] + b * P[1] - c, fq = a * Q[0] + b * Q[1] - c;
+      if (fp <= e) out.push(P);
+      if ((fp < -e && fq > e) || (fp > e && fq < -e)) { const t = fp / (fp - fq); out.push([P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1])]); }
+    });
+    return out;
+  }
+
+  /** Zieht den konvexen Bereich {a·s + b·v ≤ c für alle hs} ab. @returns {{aussen: Array, innen: Array|null}} (konvexe Teilpolygone) */
+  static abziehen(p, hs) {
+    const aussen = []; let rest = p;
+    for (const [a, b, c] of hs) {
+      const aus = Poly2.clip(rest, -a, -b, -c);
+      if (aus.length >= 3 && Poly2.flaeche(aus) > 1e-7) aussen.push(aus);
+      rest = Poly2.clip(rest, a, b, c);
+      if (rest.length < 3 || Poly2.flaeche(rest) < 1e-7) return { aussen, innen: null };
+    }
+    return { aussen, innen: rest };
+  }
+}
+
+/**
+ * Ein Bauteil als ebene Schale: Mittelfläche (konvexes Polygon in der Ebene O + s·eS + v·eV) mit Dicke t.
+ * Der Volumenkörper liegt symmetrisch ± t/2 zur Mittelfläche.
+ */
+class Schale {
+  /**
+   * @param {string} name Bauteilname (= Gruppenname)
+   * @param {number} t Dicke
+   * @param {number[]} O Ursprung der Ebene, @param {number[]} eS erste und @param {number[]} eV zweite Achse (Einheitsvektoren)
+   * @param {Array<[number,number]>} poly Eckpunkte (s, v) gegen den Uhrzeigersinn
+   * @param {{grund?:boolean, ersatz?:{i:number,N:number[],d:number}}} o grund: Gründungsbauteil (zuerst zeichnen);
+   *   ersatz: Seitenfläche i des Volumens durch die Ebene N·x ≤ d ersetzen (z. B. Anschluss an die Mittelebene des Nachbarn)
+   */
+  constructor(name, t, O, eS, eV, poly, o = {}) {
+    Object.assign(this, { name, t, O, eS, eV, poly, grund: !!o.grund, ersatz: o.ersatz || null });
+    this.n = Vek.cross(eS, eV);
+  }
+
+  /** Raumpunkt zu den Ebenenkoordinaten (s, v) */
+  punkt(s, v) { return Vek.add(Vek.add(this.O, this.eS, s), this.eV, v); }
+
+  /** Begrenzungsebenen des Volumenkörpers als {N, d}: N·x ≤ d */
+  halbraeume() {
+    const hs = [{ N: this.n, d: Vek.dot(this.n, this.O) + this.t / 2 }, { N: Vek.mul(this.n, -1), d: -Vek.dot(this.n, this.O) + this.t / 2 }];
+    this.poly.forEach(([s1, v1], i) => {
+      if (this.ersatz && this.ersatz.i === i) { hs.push({ N: this.ersatz.N, d: this.ersatz.d }); return; }
+      const [s2, v2] = this.poly[(i + 1) % this.poly.length], ds = s2 - s1, dv = v2 - v1, l = Math.hypot(ds, dv) || 1;
+      const N = Vek.add(Vek.mul(this.eS, dv / l), this.eV, -ds / l);      // nach außen gerichtete Normale der Kante
+      hs.push({ N, d: Vek.dot(N, this.punkt(s1, v1)) });
+    });
+    return hs;
+  }
+
+  /** Volumenkörper von `b` geschnitten mit der Ebene dieser Schale als Halbebenen [a, b, c] (a·s + b·v ≤ c); null: kein Schnitt */
+  schnittMit(b) {
+    const hs = [];
+    for (const { N, d } of b.halbraeume()) {
+      const a = Vek.dot(N, this.eS), bb = Vek.dot(N, this.eV), c = d - Vek.dot(N, this.O), l = Math.hypot(a, bb);
+      if (l < 1e-9) { if (c < -1e-9) return null; continue; }          // parallel zur Ebene: entweder ganz innen oder ganz außen
+      hs.push([a / l, bb / l, c / l]);
+    }
+    return hs;
+  }
+
+  /**
+   * Zerlegt die Mittelfläche in freie Bereiche und Überlappungsbereiche mit den anderen Schalen.
+   * @returns {Array<{poly:Array, ueb:boolean, mit:string|null}>}
+   */
+  zerlegen(alle) {
+    let teile = [{ poly: this.poly, ueb: false, mit: null }];
+    for (const b of alle) {
+      if (b === this) continue;
+      const hs = this.schnittMit(b);
+      if (!hs) continue;
+      const neu = [];
+      for (const tl of teile) {
+        if (tl.ueb) { neu.push(tl); continue; }
+        const { aussen, innen } = Poly2.abziehen(tl.poly, hs);
+        aussen.forEach(q => neu.push({ poly: q, ueb: false, mit: null }));
+        if (innen) neu.push({ poly: innen, ueb: true, mit: b.name });
+      }
+      teile = neu;
+    }
+    return teile;
+  }
+}
+
+/** Auswertung einer Schalenliste: Zerlegung, Knoten, Flächen, Volumenkörper, Gruppen und Kennwerte. */
+class Bauwerk {
+  static FARBEN = { Bodenplatte: "#7f8c8d", Widerlagerwand: "#1f4e79", Kammerwand: "#2e86c1", "Flügelwand +Y": "#d35400", "Flügelwand −Y": "#c0392b",
+    Sohlplatte: "#7f8c8d", "Fundament links": "#7f8c8d", "Fundament rechts": "#95a5a6", "Wand links": "#1f4e79", "Wand rechts": "#2e86c1", Decke: "#d35400" };
+  static UEB_FARBE = "#f39c12";
+
+  /**
+   * @param {Schale[]} schalen
+   * @param {{flip:boolean, zRef:number, nummern:Object<string,number>, fort:boolean, gamma:number, hinweise:string[]}} o
+   *   flip: X-Achse spiegeln; zRef: Versatz in Z; nummern: Basisnummer je Bauteil (100, 200, …); fort: fortlaufend nummerieren
+   */
+  static auswerten(schalen, o) {
+    const T = p => [o.flip ? -p[0] : p[0], p[1], p[2] + o.zRef];                 // Raumpunkt → Ausgabekoordinaten
+    const Tn = n => [o.flip ? -n[0] : n[0], n[1], n[2]];                          // Normale
+    const bauteile = [], koerper = [], gruppen = [];
+    let nPkt = 1, nFl = 1;
+    schalen.forEach((sc, k) => {
+      const basis = o.nummern[sc.name] !== undefined ? o.nummern[sc.name] : 100 * (k + 1), farbe = Bauwerk.FARBEN[sc.name] || "#777";
+      const teile = sc.zerlegen(schalen).sort((a, b) => a.ueb - b.ueb);
+      const knoten = [], index = new Map();
+      const nr0 = o.fort ? nPkt : basis + 1, fnr0 = o.fort ? nFl : basis + 1;
+      const knotenNr = p => {                                                      // Knoten je Bauteil eindeutig nummerieren
+        const key = p.map(v => Math.round(v * 1e5)).join("|");
+        if (!index.has(key)) { index.set(key, nr0 + knoten.length); knoten.push({ nr: nr0 + knoten.length, x: p[0], y: p[1], z: p[2] }); }
+        return index.get(key);
+      };
+      const grp = basis / 10, flaechen = [];
+      let aFrei = 0, aUeb = 0;
+      teile.forEach((tl, i) => {
+        const pts = tl.poly.map(([s, v]) => T(sc.punkt(s, v))), A = Math.abs(Poly2.flaeche(tl.poly));
+        const gname = tl.ueb ? `${sc.name} Überlappungsbereich` : sc.name;
+        flaechen.push({ nr: fnr0 + i, pn: pts.map(knotenNr), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + 1 : grp, t: sc.t });
+        if (tl.ueb) aUeb += A; else aFrei += A;
+        koerper.push(Bauwerk._koerper(pts, Tn(sc.n), sc.t, gname, tl.ueb, sc.grund, farbe));
+      });
+      nPkt += knoten.length; nFl += flaechen.length;
+      bauteile.push({ name: sc.name, t: sc.t, farbe, grp, punkte: knoten, flaechen, aFrei, aUeb });
+      gruppen.push({ name: sc.name, nr: grp, farbe, ueb: false });
+      if (aUeb > 1e-7) gruppen.push({ name: `${sc.name} Überlappungsbereich`, nr: grp + 1, farbe: Bauwerk.UEB_FARBE, ueb: true });
+    });
+    const v = bauteile.reduce((s, b) => s + (b.aFrei + b.aUeb) * b.t, 0), vUeb = bauteile.reduce((s, b) => s + b.aUeb * b.t, 0);
+    return { bauteile, koerper, gruppen, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
+  }
+
+  /** Volumenkörper eines Flächenstücks: Ring unten (−t/2), Ring oben (+t/2); Flächen mit nach außen zeigender Normale. */
+  static _koerper(pts, n, t, gruppe, ueb, grund, farbe) {
+    const k = pts.length, unten = pts.map(p => Vek.add(p, n, -t / 2)), oben = pts.map(p => Vek.add(p, n, t / 2));
+    const c = [0, 1, 2].map(i => pts.reduce((a, p) => a + p[i], 0) / k);
+    const flaechen = [{ idx: [...Array(k).keys()], n: Vek.mul(n, -1) }, { idx: [...Array(k).keys()].map(i => i + k), n }];
+    pts.forEach((p, i) => {
+      const j = (i + 1) % k, e = Vek.add(pts[j], p, -1);
+      let N = Vek.cross(e, n); const l = Math.hypot(...N);
+      if (l < 1e-9) return;
+      N = Vek.mul(N, 1 / l);
+      const mitte = Vek.add(Vek.mul(Vek.add(p, pts[j]), 0.5), c, -1);
+      if (Vek.dot(N, mitte) < 0) N = Vek.mul(N, -1);
+      flaechen.push({ idx: [i, j, j + k, i + k], n: N });
+    });
+    return { punkte: [...unten, ...oben], flaechen, mitte: pts, gruppe, ueb, grund, farbe: ueb ? Bauwerk.UEB_FARBE : farbe };
+  }
+
+  /** Rechteck als Polygon (s, v) gegen den Uhrzeigersinn */
+  static rechteck(s0, s1, v0, v1) { return [[s0, v0], [s1, v0], [s1, v1], [s0, v1]]; }
+}
+
+/** Betonwiderlager: Bodenplatte, Widerlagerwand, Kammerwand, Flügelwände als Schalen. */
+class Widerlager {
+  static berechne(m) {
+    if (["bpB", "bpD", "bpLv", "bpLh", "wwT", "wwH", "wwB"].some(k => !(m[k] > 0))) return { fehler: "Bodenplatte und Widerlagerwand: alle Maße müssen größer als 0 sein." };
+    if (!(m.gamma > 0)) return { fehler: "Wichte des Betons muss größer als 0 sein." };
+    const hinweise = [], dF = m.bpD, tw = m.wwT, hw = m.wwH, bw = m.wwB, B = m.bpB, R = Bauwerk.rechteck;
+    const S = [];
+    // Bodenplatte: Mittelfläche in halber Dicke, über den gesamten Grundriss
+    S.push(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], R(-m.bpLv, tw + m.bpLh, -B / 2, B / 2), { grund: true }));
+    // Widerlagerwand: Mittelebene x = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante
+    S.push(new Schale("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw)));
+    if (bw > B + 1e-9) hinweise.push("Die Widerlagerwand ist breiter als die Bodenplatte.");
+
+    if (m.kwAn === "ja") {
+      if (!(m.kwT > 0 && m.kwH > 0)) return { fehler: "Kammerwand: Dicke und Höhe müssen größer als 0 sein." };
+      // Mittelebene: bündig = Rückseite der Kammerwand in der Rückseite der Widerlagerwand (x = tw); sonst eingegeben; leer: Wandmitte
+      const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;
+      S.push(new Schale("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF + hw, dF + hw + m.kwH)));
+      if (xm - m.kwT / 2 < -1e-9 || xm + m.kwT / 2 > tw + 1e-9) hinweise.push("Die Kammerwand liegt nicht vollständig auf der Widerlagerwand.");
+      if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – am Wandkopf exzentrisch koppeln.`);
+    }
+
+    if (m.fwAn !== "keine") {
+      if (!(m.fwL > 0 && m.fwT > 0 && m.fwH1 > 0 && m.fwH2 >= 0)) return { fehler: "Flügelwand: Länge, Dicke und Höhe am Anschluss müssen größer als 0 sein, die Endhöhe ≥ 0." };
+      if (!(m.fwW >= 0 && m.fwW < 90)) return { fehler: "Flügelwand: Winkel zwischen 0° und 90° eingeben." };
+      const xA = Number.isFinite(m.fwX) ? m.fwX : tw, a = m.fwW * Math.PI / 180, tf = m.fwT;
+      for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
+        const d = [Math.cos(a), s * Math.sin(a), 0], nin = [Math.sin(a), -s * Math.cos(a), 0];      // Richtung und Normale zur Mitte hin
+        const M0 = [xA + tf / 2 * nin[0], s * bw / 2 + tf / 2 * nin[1], 0];                         // Mittellinie: Außenkante um t/2 nach innen
+        const s0 = Math.min(0, (tw / 2 - M0[0]) / d[0]);                                            // Beginn an der Mittelebene der Widerlagerwand
+        const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2;
+        const poly = [[s0, b], [m.fwL, b], [m.fwL, h2], [0, h1]];
+        if (s0 < -1e-9) poly.push([s0, h1]);
+        S.push(new Schale(`Flügelwand ${s > 0 ? "+Y" : "−Y"}`, tf, M0, d, [0, 0, 1], poly,
+          s0 < -1e-9 ? { ersatz: { i: poly.length - 1, N: [-1, 0, 0], d: -tw / 2 } } : {}));       // Volumen beginnt an der Mittelebene der Wand
+        for (const f of [-1, 1]) {
+          const E = [M0[0] + m.fwL * d[0] + f * tf / 2 * nin[0], M0[1] + m.fwL * d[1] + f * tf / 2 * nin[1]];
+          if (Math.abs(E[1]) > B / 2 + 1e-9 || E[0] > tw + m.bpLh + 1e-9) { hinweise.push(`Flügelwand ${s > 0 ? "+Y" : "−Y"}: Das Ende ragt über die Bodenplatte hinaus.`); break; }
+        }
+      }
+    }
+    return Bauwerk.auswerten(S, { flip: m.xrichtung === "bruecke", zRef: m.zref === "ok" ? -dF : 0, fort: m.nummer === "fort", gamma: m.gamma, hinweise,
+      nummern: { Bodenplatte: 100, Widerlagerwand: 200, Kammerwand: 300, "Flügelwand +Y": 400, "Flügelwand −Y": 500 } });
+  }
+}
+
+/** Vollrahmen (Sohlplatte) und Halbrahmen (Wände auf Fundamenten) als Schalen; Querschnitt in der X–Z-Ebene, Länge in Y. */
+class Rahmenbauwerk {
+  static berechne(m) {
+    if (![m.W, m.H, m.L, m.tw, m.dD].every(v => v > 0)) return { fehler: "Lichte Weite, lichte Höhe, Länge, Wand- und Deckendicke müssen größer als 0 sein." };
+    if (!(m.gamma > 0)) return { fehler: "Wichte des Betons muss größer als 0 sein." };
+    const voll = m.art === "voll", hinweise = [], { W, H, L, tw, dD } = m, R = Bauwerk.rechteck;
+    const xl = -tw / 2, xr = W + tw / 2, zD = H + dD / 2, S = [];           // Wandmittelebenen und Mittelfläche der Decke
+    let basis, zWu;                                                         // basis: Dicke unter der lichten Höhe, zWu: Wandfuß (Mittelfläche der Gründung)
+    if (voll) {
+      if (!(m.dS > 0) || !(m.so >= 0)) return { fehler: "Sohlplatte: Dicke > 0 und Überstand ≥ 0 eingeben." };
+      basis = m.dS; zWu = -m.dS / 2;
+      S.push(new Schale("Sohlplatte", m.dS, [0, 0, zWu], [1, 0, 0], [0, 1, 0], R(xl - m.so, xr + m.so, 0, L), { grund: true }));
+    } else {
+      if (!(m.fh > 0) || !(m.fa >= 0) || !(m.fi >= 0)) return { fehler: "Fundamente: Höhe > 0, Überstände ≥ 0 eingeben." };
+      if (m.fi > W / 2) return { fehler: "Der innere Fundamentüberstand darf nicht größer als die halbe lichte Weite sein." };
+      basis = m.fh; zWu = -m.fh / 2;
+      S.push(new Schale("Fundament links", m.fh, [0, 0, zWu], [1, 0, 0], [0, 1, 0], R(-tw - m.fa, m.fi, 0, L), { grund: true }));
+      S.push(new Schale("Fundament rechts", m.fh, [0, 0, zWu], [1, 0, 0], [0, 1, 0], R(W - m.fi, W + tw + m.fa, 0, L), { grund: true }));
+      hinweise.push("Halbrahmen: Es ist keine durchgehende Sohle modelliert, die Wände stehen auf Fundamenten.");
+    }
+    S.push(new Schale("Wand links", tw, [xl, 0, 0], [0, 1, 0], [0, 0, 1], R(0, L, zWu, zD)));
+    S.push(new Schale("Wand rechts", tw, [xr, 0, 0], [0, 1, 0], [0, 0, 1], R(0, L, zWu, zD)));
+    S.push(new Schale("Decke", dD, [0, 0, zD], [1, 0, 0], [0, 1, 0], R(xl, xr, 0, L)));
+    return Bauwerk.auswerten(S, { flip: false, zRef: m.zref === "ok" ? 0 : basis, fort: m.nummer === "fort", gamma: m.gamma, hinweise,
+      nummern: { Sohlplatte: 100, "Wand links": 200, "Wand rechts": 300, Decke: 400, "Fundament links": 500, "Fundament rechts": 600 } });
+  }
+}
+
+/** Zeichnung: Grundriss (X–Y) und Ansicht (X–Z) der Mittelflächen; Überlappungsbereiche gestrichelt/orange. */
+class ModellZeichnung {
+  constructor(cvGrundriss, cvAnsicht) { this.cg = cvGrundriss; this.ca = cvAnsicht; }
+
+  /** @param {object} erg Ergebnis, @param {number} sel markierte Punktnummer, @param {Object<string,boolean>} sichtbar Gruppensichtbarkeit */
+  zeichne(erg, sel, sichtbar) {
+    this._ansicht(this.cg, erg, sel, sichtbar, 0, 1, "Grundriss (X–Y), Mittelflächen");
+    this._ansicht(this.ca, erg, sel, sichtbar, 0, 2, "Ansicht (X–Z), Mittelflächen");
+  }
+
+  _ansicht(cv, erg, sel, sichtbar, ia, iv, titel) {
+    const { g, w, h } = canvasVorbereiten(cv);
+    if (w < 60 || h < 60 || !erg || erg.fehler) return;
+    const koord = p => [p.x, p.y, p.z], alle = erg.bauteile.flatMap(b => b.punkte.map(koord));
+    const lo = k => Math.min(...alle.map(p => p[k])), hi = k => Math.max(...alle.map(p => p[k]));
+    const rand = 28, bx = Math.max(hi(ia) - lo(ia), 1e-6), by = Math.max(hi(iv) - lo(iv), 1e-6);
+    const sk = Math.min((w - 2 * rand) / bx, (h - 2 * rand - 8) / by);
+    const X = p => rand + (p[ia] - lo(ia)) * sk + ((w - 2 * rand) - bx * sk) / 2;
+    const Y = p => h - rand - (p[iv] - lo(iv)) * sk - ((h - 2 * rand - 8) - by * sk) / 2;
+    g.font = "10px sans-serif"; g.lineWidth = 1.2;
+    for (const k of erg.koerper) {
+      if (sichtbar[k.gruppe] === false) continue;
+      g.beginPath(); k.mitte.forEach((p, i) => (i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p)))); g.closePath();
+      g.setLineDash(k.ueb ? [4, 3] : []); g.fillStyle = k.ueb ? "rgba(243,156,18,.35)" : k.farbe + "22"; g.strokeStyle = k.ueb ? "#e67e22" : k.farbe;
+      g.fill(); g.stroke();
+    }
+    g.setLineDash([]);
+    const belegt = new Set();
+    for (const b of erg.bauteile) {
+      if (sichtbar[b.name] === false && sichtbar[`${b.name} Überlappungsbereich`] === false) continue;
+      g.fillStyle = b.farbe; g.textAlign = "left";
+      for (const p of b.punkte) {
+        const q = koord(p), key = `${Math.round(X(q))}|${Math.round(Y(q))}`;
+        if (belegt.has(key) && p.nr !== sel) continue;                 // deckungsgleiche Punkte nur einmal beschriften
+        belegt.add(key); g.fillText(p.nr, X(q) + 3, Y(q) - 3);
+      }
+    }
+    const gew = erg.bauteile.flatMap(b => b.punkte).find(p => p.nr === sel);
+    if (gew) { g.strokeStyle = "#e60023"; g.lineWidth = 2; g.beginPath(); g.arc(X(koord(gew)), Y(koord(gew)), 6, 0, 7); g.stroke(); }
+    g.fillStyle = "#555"; g.textAlign = "left"; g.fillText(titel, 6, 12);
+  }
+}
+
+/**
+ * Interaktive 3D-Ansicht (Canvas, ohne Bibliothek): orthografische Projektion, Flächen nach Tiefe sortiert, schattiert.
+ * Darstellung wahlweise als Volumenkörper (Mittelfläche ± Dicke/2) oder als Mittelflächen.
+ * Ziehen = drehen, Mausrad/Zwei-Finger-Geste = zoomen, Doppelklick = zurücksetzen. Z zeigt nach oben.
+ */
+class Modell3D {
+  static STANDARD = { az: -35 * Math.PI / 180, el: 25 * Math.PI / 180, zoom: 1 };
+
+  constructor(canvas) {
+    this.cv = canvas; this.erg = null; this.sel = null; this.nummern = false; this.modus = "volumen"; this.sichtbar = {};
+    Object.assign(this, Modell3D.STANDARD);
+    this._ereignisse();
+    if (window.ResizeObserver) new ResizeObserver(() => this.zeichne()).observe(canvas);
+  }
+
+  setze(erg, sel, sichtbar) { this.erg = erg; this.sel = sel; this.sichtbar = sichtbar || {}; this.zeichne(); }
+  ansicht(az, el) { this.az = az * Math.PI / 180; this.el = el * Math.PI / 180; this.zeichne(); }
+  zuruecksetzen() { Object.assign(this, Modell3D.STANDARD); this.zeichne(); }
+
+  /** Weltpunkt → Kamerakoordinaten {u: rechts, s: oben, d: Tiefe (größer = weiter weg)} */
+  _kam(x, y, z) {
+    const ca = Math.cos(this.az), sa = Math.sin(this.az), ce = Math.cos(this.el), se = Math.sin(this.el);
+    const v = x * sa + y * ca;
+    return { u: x * ca - y * sa, s: z * ce + v * se, d: v * ce - z * se };
+  }
+
+  zeichne() {
+    const cv = this.cv; if (!cv.clientWidth || !cv.clientHeight) return;
+    const { g, w, h } = canvasVorbereiten(cv);
+    const erg = this.erg; if (!erg || erg.fehler) return;
+    const sichtbar = k => this.sichtbar[k.gruppe] !== false;
+    const alle = erg.koerper.flatMap(k => k.punkte), mid = i => (Math.min(...alle.map(p => p[i])) + Math.max(...alle.map(p => p[i]))) / 2;
+    const c = [mid(0), mid(1), mid(2)], R = Math.max(...alle.map(p => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]))) || 1;
+    const sk = Math.min(w, h) / (2 * R * 1.12) * this.zoom;
+    const P = p => { const k = this._kam(p[0] - c[0], p[1] - c[1], p[2] - c[2]); return { x: w / 2 + k.u * sk, y: h / 2 - k.s * sk, d: k.d }; };
+    const ca = Math.cos(this.az), sa = Math.sin(this.az), ce = Math.cos(this.el), se = Math.sin(this.el);
+
+    // Körper: Gründung zuerst, übrige von hinten nach vorn
+    const koerper = erg.koerper.filter(sichtbar).map(k => ({ k, pr: k.punkte.map(P), tiefe: k.punkte.reduce((a, p) => a + P(p).d, 0) / k.punkte.length }));
+    koerper.sort((a, b) => (a.k.grund && !b.k.grund ? -1 : b.k.grund && !a.k.grund ? 1 : b.tiefe - a.tiefe));
+    g.lineJoin = "round"; g.lineWidth = 1;
+
+    for (const { k, pr } of koerper) {
+      if (this.modus === "flaeche") {                                   // Mittelfläche: halbtransparent, beidseitig sichtbar
+        const q = k.mitte.map(P);
+        g.globalAlpha = 0.6; g.fillStyle = k.farbe; g.beginPath(); q.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fill();
+        g.globalAlpha = 1; g.strokeStyle = k.ueb ? "#b9770e" : "rgba(0,0,0,.55)"; g.setLineDash(k.ueb ? [4, 3] : []); g.stroke(); g.setLineDash([]);
+        continue;
+      }
+      const fl = [];
+      for (const fe of k.flaechen) {
+        const n = fe.n, nv = n[0] * sa + n[1] * ca, nd = nv * ce - n[2] * se;
+        if (nd >= 0) continue;                                          // Rückseite (vom Betrachter abgewandt)
+        const nu = n[0] * ca - n[1] * sa, ns = n[2] * ce + nv * se;
+        const licht = Math.max(0, nu * -0.35 + ns * 0.75 + (-nd) * 0.55);
+        fl.push({ pts: fe.idx.map(i => pr[i]), tiefe: fe.idx.reduce((a, i) => a + pr[i].d, 0) / fe.idx.length, licht });
+      }
+      fl.sort((a, b) => b.tiefe - a.tiefe);
+      g.globalAlpha = k.ueb ? 0.65 : 1;
+      for (const f of fl) {
+        g.fillStyle = Modell3D.schattiere(k.farbe, 0.5 + 0.5 * Math.min(1, f.licht)); g.strokeStyle = "rgba(0,0,0,.45)";
+        g.beginPath(); f.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fill(); g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+
+    // Punktnummern bzw. gewählter Punkt
+    g.font = "10px sans-serif"; g.textAlign = "left";
+    for (const b of erg.bauteile) {
+      if (this.sichtbar[b.name] === false && this.sichtbar[`${b.name} Überlappungsbereich`] === false) continue;
+      for (const p of b.punkte) {
+        const q = P([p.x, p.y, p.z]);
+        if (this.nummern) { g.fillStyle = "#222"; g.fillText(p.nr, q.x + 3, q.y - 3); }
+        if (p.nr === this.sel) {
+          g.strokeStyle = "#e60023"; g.lineWidth = 2; g.beginPath(); g.arc(q.x, q.y, 7, 0, 7); g.stroke();
+          g.fillStyle = "#e60023"; g.font = "bold 11px sans-serif"; g.fillText(`${p.nr}  (${fmt(p.x, 2)} | ${fmt(p.y, 2)} | ${fmt(p.z, 2)})`, q.x + 10, q.y - 8);
+          g.font = "10px sans-serif";
+        }
+      }
+    }
+    this._achsen(g, h);
+  }
+
+  /** Farbe (#rrggbb) mit Faktor f abdunkeln bzw. aufhellen */
+  static schattiere(hex, f) {
+    const v = [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f + (f > 1 ? 30 : 0))));
+    return `rgb(${v[0]},${v[1]},${v[2]})`;
+  }
+
+  /** Achsenkreuz unten links */
+  _achsen(g, h) {
+    const o = { x: 34, y: h - 30 };
+    g.font = "bold 11px sans-serif"; g.lineWidth = 1.5;
+    for (const [n, v, f] of [["X", [1, 0, 0], "#c0392b"], ["Y", [0, 1, 0], "#27ae60"], ["Z", [0, 0, 1], "#2980b9"]]) {
+      const k = this._kam(...v);
+      g.strokeStyle = g.fillStyle = f; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(o.x + k.u * 22, o.y - k.s * 22); g.stroke();
+      g.fillText(n, o.x + k.u * 27 - 3, o.y - k.s * 27 + 4);
+    }
+  }
+
+  _ereignisse() {
+    const zeiger = new Map();
+    let abstand = 0;
+    const d2 = () => { const [a, b] = [...zeiger.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    this.cv.addEventListener("pointerdown", e => {
+      zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.cv.setPointerCapture(e.pointerId);
+      if (zeiger.size === 2) abstand = d2();
+    });
+    this.cv.addEventListener("pointermove", e => {
+      const z = zeiger.get(e.pointerId); if (!z) return;
+      const dx = e.clientX - z.x, dy = e.clientY - z.y; z.x = e.clientX; z.y = e.clientY;
+      if (zeiger.size === 2) { const n = d2(); if (abstand > 0) this.zoom = Math.max(0.3, Math.min(6, this.zoom * n / abstand)); abstand = n; }
+      else { this.az += dx * 0.01; this.el = Math.max(-1.5, Math.min(1.5, this.el + dy * 0.01)); }
+      this.zeichne();
+    });
+    const ende = e => { zeiger.delete(e.pointerId); abstand = 0; };
+    this.cv.addEventListener("pointerup", ende); this.cv.addEventListener("pointercancel", ende);
+    this.cv.addEventListener("wheel", e => {
+      e.preventDefault(); this.zoom = Math.max(0.3, Math.min(6, this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); this.zeichne();
+    }, { passive: false });
+    this.cv.addEventListener("dblclick", () => this.zuruecksetzen());
+  }
+}
+
+/** Gemeinsame Seitenlogik der Modellierungs-Bauteile: Eingabefelder, Zeichnungen, 3D, Gruppen, Kennwerte, Koordinatenauszug. */
+class ModellSeite {
+  /**
+   * @param {{p:string, sektion:string, schluessel:string, felder:string[], beispiel:()=>object, rechner:(m:object)=>object, info:string, erkennung:string}} o
+   *   p: Präfix der Element-IDs (z. B. "mo-"), erkennung: Parameter, an dem ein gespeichertes Modell erkannt wird
+   */
+  constructor(o) {
+    Object.assign(this, { p: o.p, sektion: o.sektion, felder: o.felder, beispiel: o.beispiel, rechner: o.rechner, infoKey: o.info });
+    this.zeichnung = new ModellZeichnung(this.id("grundriss"), this.id("ansicht"));
+    this.sel = null; this.sichtbar = {};                          // sichtbar: Gruppenname → ein/aus (Standard: ein)
+    this.ansicht3d = new Modell3D(this.id("3d"));
+    this.id("3d-nr").addEventListener("input", e => { this.ansicht3d.nummern = e.target.checked; this.ansicht3d.zeichne(); });
+    this.id("darst").addEventListener("input", e => { this.ansicht3d.modus = e.target.value; this.ansicht3d.zeichne(); });
+    document.querySelectorAll(`#tab-${this.sektion} [data-ansicht3d]`).forEach(b => b.addEventListener("click", () => {
+      const [az, el] = b.dataset.ansicht3d.split(",").map(Number); this.ansicht3d.zoom = 1; this.ansicht3d.ansicht(az, el);
+    }));
+    this.felder.forEach(id => document.getElementById(id).addEventListener("input", () => this.aktualisiere()));
+    this.id("beispiel").addEventListener("click", () => { this.lade(this.beispiel()); this.aktualisiere(); });
+    this.id("alle-punkte").addEventListener("click", () => this._kopiere(null, "punkte"));
+    this.id("alle-flaechen").addEventListener("click", () => this._kopiere(null, "flaechen"));
+    this.id("alle-komplett").addEventListener("click", () => this._kopiere(null, "komplett"));
+    this.id("tabellen").addEventListener("click", e => this._klick(e));
+    this.id("gruppen").addEventListener("input", e => this._gruppeSchalten(e));
+    this.id("gruppen").addEventListener("click", e => this._gruppenKnopf(e));
+    window.addEventListener("resize", () => { if (document.getElementById("tab-" + this.sektion).classList.contains("aktiv")) this.aktualisiere(); });
+    this.speicher = new ModellSpeicher(this.id("slots"), o.schluessel, 6, {
+      holen: () => this.modell(),
+      setzen: m => { this.lade(m); if (this.verlauf) this.verlauf.neu(); this.aktualisiere(); },
+    });
+    const start = this.speicher.start();
+    this.lade(start && start[o.erkennung] !== undefined ? start : this.beispiel());
+    this.verlauf = new Verlauf({
+      holen: () => JSON.stringify(this.modell()),
+      setzen: t => { this.lade(JSON.parse(t)); this.aktualisiere(); },
+    });
+    this.aktualisiere();
+  }
+
+  /** Element mit dem Präfix dieser Seite */
+  id(name) { return document.getElementById(this.p + name); }
+
+  /** Liest alle Felder; leere Zahlenfelder ergeben NaN. */
+  modell() {
+    const m = {};
+    for (const id of this.felder) {
+      const e = document.getElementById(id), k = id.slice(3);
+      m[k] = e.type === "checkbox" ? e.checked : e.type === "text" ? e.value.trim() : e.tagName === "SELECT" ? e.value : (e.value === "" ? NaN : parseFloat(e.value));
+    }
+    return m;
+  }
+
+  lade(m) {
+    const d = this.beispiel();
+    for (const id of this.felder) {
+      const k = id.slice(3), v = m[k] !== undefined && m[k] !== null ? m[k] : d[k];
+      const el = document.getElementById(id);
+      if (el.type === "checkbox") { el.checked = v === true || v === "true"; continue; }
+      el.value = Number.isFinite(v) || typeof v === "string" ? String(v) : "";
+    }
+  }
+
+  zeige() { Kopfleiste.setze(this.verlauf); this.aktualisiere(); }
+
+  aktualisiere() {
+    const m = this.modell();
+    if (this.speicher) this.speicher.sichern();
+    Sichtbarkeit.anwenden();
+    const erg = this.rechner(m);
+    this.erg = erg;
+    const kenn = this.id("kennwerte"), tab = this.id("tabellen"), grp = this.id("gruppen");
+    if (erg.fehler) {
+      kenn.innerHTML = `<span class="fehler">${erg.fehler}</span>`; tab.innerHTML = ""; grp.innerHTML = "";
+      this.zeichnung.zeichne(erg, null, this.sichtbar); this.ansicht3d.setze(erg, null, this.sichtbar);
+    } else {
+      if (this.sel !== null && !erg.bauteile.some(b => b.punkte.some(p => p.nr === this.sel))) this.sel = null;
+      grp.innerHTML = this._gruppenHtml(erg);
+      this._zeichneAlles();
+      kenn.innerHTML = this._kennwerte(erg, m);
+      tab.innerHTML = this._tabellen(erg);
+      this._markiere();
+    }
+    if (this.verlauf) this.verlauf.merke();
+  }
+
+  _zeichneAlles() {
+    this.zeichnung.zeichne(this.erg, this.sel, this.sichtbar); this.ansicht3d.setze(this.erg, this.sel, this.sichtbar);
+  }
+
+  /** Gruppenliste: je Bauteil die freie Gruppe und (falls vorhanden) die Überlappungsgruppe mit Kontrollkästchen. */
+  _gruppenHtml(erg) {
+    let h = `<div class="gruppen-knoepfe"><button type="button" data-g-alle="1">Alle ein</button> <button type="button" data-g-alle="0">Alle aus</button>
+      <button type="button" data-g-alle="ueb">nur Überlappungen</button> <button type="button" data-g-alle="frei">ohne Überlappungen</button></div><div class="gruppen-liste">`;
+    for (const g of erg.gruppen) {
+      const an = this.sichtbar[g.name] !== false;
+      h += `<label class="cb"><input type="checkbox" data-gruppe="${g.name}"${an ? " checked" : ""}><span class="farbe" style="background:${g.farbe}"></span>${g.name} <small>(Gr. ${g.nr})</small></label>`;
+    }
+    return h + "</div>";
+  }
+
+  _gruppeSchalten(e) {
+    const c = e.target.closest("input[data-gruppe]"); if (!c) return;
+    this.sichtbar[c.dataset.gruppe] = c.checked; this._zeichneAlles();
+  }
+
+  _gruppenKnopf(e) {
+    const b = e.target.closest("button[data-g-alle]"); if (!b || !this.erg || this.erg.fehler) return;
+    for (const g of this.erg.gruppen) this.sichtbar[g.name] = b.dataset.gAlle === "1" || (b.dataset.gAlle === "ueb" ? g.ueb : b.dataset.gAlle === "frei" ? !g.ueb : false);
+    this.id("gruppen").innerHTML = this._gruppenHtml(this.erg); this._zeichneAlles();
+  }
+
+  /** Kennwerte je Bauteil: Dicke, Flächen und Volumen der Mittelflächen (Überlappungen sind mehrfach enthalten). */
+  _kennwerte(erg, m) {
+    let h = `<h3>Kennwerte ${infoBtn(this.infoKey)}</h3><table><tr><th>Bauteil</th><th>t [m]</th><th>A frei [m²]</th><th>A Überl. [m²]</th><th>V [m³]</th><th>davon Überl. [m³]</th></tr>`;
+    for (const b of erg.bauteile) h += `<tr><td>${b.name}</td><td>${fmt(b.t, 2)}</td><td>${fmt(b.aFrei, 2)}</td><td>${fmt(b.aUeb, 2)}</td><td>${fmt((b.aFrei + b.aUeb) * b.t, 2)}</td><td>${fmt(b.aUeb * b.t, 2)}</td></tr>`;
+    h += `<tr><td><b>Summe</b></td><td></td><td></td><td></td><td><b>${fmt(erg.v, 2)}</b></td><td>${fmt(erg.vUeb, 2)}</td></tr></table>`;
+    h += `<p class="hinweis">V = Fläche der Mittelfläche · Dicke. In den Überlappungsbereichen ist Beton mehrfach erfasst; das Volumen des Schalenmodells (Gewicht bei γ = ${fmt(m.gamma, 1)} kN/m³: ${fmt(erg.g, 0)} kN) ist daher größer als das des tatsächlichen Bauteils.</p>`;
+    for (const t of erg.hinweise) h += `<p class="fehler">${t}</p>`;
+    return h;
+  }
+
+  /** Koordinatentabellen je Bauteil: Punkte und Flächen (Auszug für andere Programme) */
+  _tabellen(erg) {
+    let h = "";
+    erg.bauteile.forEach((b, i) => {
+      h += `<h4 class="koord-titel">${b.name} <small>t = ${fmt(b.t, 2)} m</small></h4>`;
+      h += `<table class="koord"><tr><th colspan="3" style="text-align:left">Punkte</th><th><button type="button" class="kopieren" data-teil="${i}" data-art="punkte">Kopieren</button></th></tr>`;
+      h += "<tr><th>Nr</th><th>X [m]</th><th>Y [m]</th><th>Z [m]</th></tr>";
+      for (const p of b.punkte) h += `<tr class="pkt" data-nr="${p.nr}"><td>${p.nr}</td><td>${fmt(p.x, 3)}</td><td>${fmt(p.y, 3)}</td><td>${fmt(p.z, 3)}</td></tr>`;
+      h += "</table>";
+      h += `<table class="koord"><tr><th colspan="3" style="text-align:left">Flächen</th><th><button type="button" class="kopieren" data-teil="${i}" data-art="flaechen">Kopieren</button></th></tr>`;
+      h += "<tr><th>Nr</th><th>Gruppe</th><th>Punkte</th><th>A [m²]</th></tr>";
+      for (const f of b.flaechen) h += `<tr class="${f.ueb ? "ueb" : ""}"><td>${f.nr}</td><td style="text-align:left;white-space:normal">${f.gruppe} (${f.grp})${f.mit ? `<br><small>überlappt mit ${f.mit}</small>` : ""}</td><td>${f.pn.join(" ")}</td><td>${fmt(f.A, 2)}</td></tr>`;
+      h += "</table>";
+    });
+    return h;
+  }
+
+  /** Klick auf eine Punktzeile markiert den Punkt in den Zeichnungen, Klick auf „Kopieren“ kopiert die Tabelle. */
+  _klick(e) {
+    const kb = e.target.closest("button.kopieren");
+    if (kb) { this._kopiere(Number(kb.dataset.teil), kb.dataset.art); return; }
+    const z = e.target.closest("tr.pkt");
+    if (!z) return;
+    const nr = Number(z.dataset.nr);
+    this.sel = this.sel === nr ? null : nr;
+    this._zeichneAlles(); this._markiere();
+  }
+
+  _markiere() {
+    document.querySelectorAll(`#${this.p}tabellen tr.pkt`).forEach(r => r.classList.toggle("gewaehlt", Number(r.dataset.nr) === this.sel));
+  }
+
+  /**
+   * SOFiMSHC-Eingabe: Punkte (SPT) -> Umrandungslinien (SLN) -> Strukturflächen (SAR).
+   * Jede Fläche wird über ihre Randkanten beschrieben; gemeinsam genutzte Kanten eines Bauteils sind nur einmal als SLN
+   * vorhanden, die Gegenrichtung erhält in der Umrandung (SARB TYP AUS NL) ein negatives Vorzeichen.
+   * @param {Array} bauteile Auswahl der Bauteile (Nummern der Linien beziehen sich auf das Gesamtmodell)
+   * @returns {{spt:string[], sln:string[], sar:string[]}}
+   */
+  _sofi(bauteile) {
+    const m = this.modell(), z = v => v.toFixed(4);
+    const linien = new Map();                       // Bauteil -> {schluessel "a-b": Nr}, Reihenfolge der Anlage
+    let fort = 0;
+    const nummer = (b, k) => (m.nummer === "fort" ? ++fort : Math.floor(b.punkte[0].nr / 100) * 100 + k);
+    for (const b of this.erg.bauteile) {
+      const tab = new Map(); let k = 0;
+      for (const f of b.flaechen) f.pn.forEach((a, i) => {
+        const e = f.pn[(i + 1) % f.pn.length];
+        if (!tab.has(`${a}-${e}`) && !tab.has(`${e}-${a}`)) tab.set(`${a}-${e}`, nummer(b, ++k));
+      });
+      linien.set(b, tab);
+    }
+    const spt = [], sln = [], sar = [];
+    for (const b of bauteile) {
+      const tab = linien.get(b);
+      b.punkte.forEach(p => spt.push(`SPT ${p.nr} ${z(p.x)} ${z(p.y)} ${z(p.z)}`));
+      sln.push(`// ${b.name}`);
+      for (const [key, nr] of tab) { const [a, e] = key.split("-"); sln.push(`SLN ${nr} ${a} ${e}`); }
+      sar.push(`// ${b.name} (t = ${(+b.t.toFixed(3))} m)`);
+      for (const f of b.flaechen) {
+        const rand = f.pn.map((a, i) => {
+          const e = f.pn[(i + 1) % f.pn.length];
+          return tab.has(`${a}-${e}`) ? tab.get(`${a}-${e}`) : -tab.get(`${e}-${a}`);
+        });
+        // SAR-Attribute: Material (MNR, MBW), Dicke, Bezeichnung, Gruppe; Bettung (CB/CT) nur bei gebetteten Bauteilen; optional regelmäßige Vernetzung
+        const gebettet = m.sofBett && /^(Bodenplatte|Sohlplatte|Fundament)/.test(b.name);
+        const teile = [`SAR NR ${f.nr}`, m.sofMnr ? `MNR ${m.sofMnr}` : "", m.sofMbw ? `MBW ${m.sofMbw}` : "", `T ${z(f.t)}`, `BEZ '${f.gruppe}'`, `GRP ${f.grp}`,
+          gebettet && m.sofCB ? `CB ${m.sofCB}` : "", gebettet && m.sofCT ? `CT ${m.sofCT}` : "", m.sofMctl ? "MCTL REGM" : ""];
+        sar.push(teile.filter(Boolean).join(" "), `SARB TYP AUS NL ${rand.join(",")}`);
+      }
+    }
+    return { spt, sln, sar };
+  }
+
+  /** Text für die Zwischenablage: Punkte bzw. Flächen als Tabelle oder SOFiMSHC (Punkte: SPT; Flächen: SLN + SAR; komplett: Eingabeblock). */
+  _text(bauteile, art) {
+    const m = this.modell();
+    const z = (v, k) => { const s = v.toFixed(k); return m.fmt === "tab" && m.dez === "komma" ? s.replace(".", ",") : s; };
+    if (m.fmt === "spt") {
+      const s = this._sofi(bauteile);
+      if (art === "punkte") return s.spt.join("\n");
+      if (art === "flaechen") return [...s.sln, ...s.sar].join("\n");
+      return ["+PROG SOFIMSHC urs:1", "HEAD Modellierung", "SYST 3D", "", ...s.spt, "", ...s.sln, "", ...s.sar, "", "END"].join("\n");
+    }
+    if (art === "flaechen") return bauteile.flatMap(b => b.flaechen.map(f => [f.nr, f.grp, z(f.t, 3), ...f.pn].join("\t"))).join("\n");
+    return bauteile.flatMap(b => b.punkte.map(p => [p.nr, z(p.x, 4), z(p.y, 4), z(p.z, 4)].join("\t"))).join("\n");
+  }
+
+  async _kopiere(i, art) {
+    if (!this.erg || this.erg.fehler) return;
+    const text = this._text(i === null ? this.erg.bauteile : [this.erg.bauteile[i]], art), st = this.id("kopiert");
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { /* Fallback unten */ }
+    if (!ok) {
+      const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      ta.remove();
+    }
+    st.textContent = ok ? `${text.split("\n").length} Zeilen kopiert.` : "Kopieren nicht möglich – Browser blockiert die Zwischenablage.";
+  }
+}
+
+/** Reiter „Widerlager“ */
+class ModellierungSeite extends ModellSeite {
+  static FELDER = ["mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
+    "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl"];
+
+  constructor() {
+    super({ p: "mo-", sektion: "modellierung", schluessel: "modellierung-slots-2", felder: ModellierungSeite.FELDER, beispiel: ModellierungSeite.BEISPIEL,
+      rechner: m => Widerlager.berechne(m), info: "modWiderlager", erkennung: "bpB" });
+  }
+
+  /** Parameter (Schlüssel ohne Präfix) */
+  static BEISPIEL() {
+    return { bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
+      fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "tab", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false };
+  }
+}
+
+/** Reiter „Rahmen“: Vollrahmen und Halbrahmen */
+class RahmenSeite extends ModellSeite {
+  static FELDER = ["ra-art", "ra-W", "ra-H", "ra-L", "ra-tw", "ra-dD", "ra-dS", "ra-so", "ra-fh", "ra-fa", "ra-fi",
+    "ra-gamma", "ra-zref", "ra-nummer", "ra-fmt", "ra-dez", "ra-sofMnr", "ra-sofMbw", "ra-sofBett", "ra-sofCB", "ra-sofCT", "ra-sofMctl"];
+
+  constructor() {
+    super({ p: "ra-", sektion: "rahmen", schluessel: "rahmen-slots-2", felder: RahmenSeite.FELDER, beispiel: RahmenSeite.BEISPIEL,
+      rechner: m => Rahmenbauwerk.berechne(m), info: "modRahmen", erkennung: "W" });
+  }
+
+  static BEISPIEL() {
+    return { art: "voll", W: 8, H: 5, L: 12, tw: 0.8, dD: 0.9, dS: 0.9, so: 0, fh: 1.2, fa: 0.5, fi: 0.5,
+      gamma: 25, zref: "uk", nummer: "element", fmt: "tab", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false };
+  }
+}
