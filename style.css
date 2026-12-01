@@ -261,3 +261,12 @@ details.lastgruppe > summary { cursor: pointer; font-weight: 600; padding: 4px 0
 
 /* AQUA-Ausgabe: Block zum Kopieren */
 pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand); border-radius: 6px; background: #f6f8fa; font: 13px ui-monospace, Menlo, Consolas, monospace; overflow-x: auto; white-space: pre; user-select: all; }
+
+/* ---- SOFiSTiK-Auswertungen ---- */
+.hauptnav { display:flex; gap:.35rem; flex-wrap:wrap; }
+.hauptnav a { color:#fff; text-decoration:none; padding:.35rem .55rem; border:1px solid rgba(255,255,255,.35); border-radius:6px; font-size:.85rem; }
+.hauptnav a:hover, .hauptnav a:focus-visible { background:rgba(255,255,255,.16); }
+.sofistik-auswertung .eingabe { max-width:620px; }
+.sofistik-auswertung textarea { min-height:260px; }
+.sofistik-auswertung .ergebnisse table { margin:.6rem 0; }
+@media (max-width:820px) { .sofistik-auswertung.aktiv { grid-template-columns:1fr !important; } }

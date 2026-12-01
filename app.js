@@ -23,13 +23,14 @@ const BEREICHE = {
   modellierung: { titel: "Widerlager", sektion: "modellierung" },
   rahmen: { titel: "Rahmen", sektion: "rahmen" },
   aqua: { titel: "Material (AQUA)", sektion: "aqua" },
+  sofistik: { titel: "SOFiSTiK-Auswertungen", sektion: "sofistik" },
 };
 
 class App {
   constructor() {
     Kopfleiste.init();
     Sichtbarkeit.init();
-    this.seiten = { modellierung: new ModellierungSeite(), rahmen: new RahmenSeite(), aqua: new AquaSeite() };
+    this.seiten = { modellierung: new ModellierungSeite(), rahmen: new RahmenSeite(), aqua: new AquaSeite(), sofistik: { zeige() {} } };
     this.info = new InfoPanel();
     // verschiebbare Spaltentrenner zwischen Eingabe und Ergebnissen
     document.querySelectorAll("section.seite").forEach(sec => new Spaltentrenner(sec));
