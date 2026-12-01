@@ -8,6 +8,13 @@ class SofistikAuswertung {
   constructor() {
     this.$ = id => document.getElementById(id);
     this.$("sv-berechnen").addEventListener("click", () => this.berechnen());
+    this.zeileninfo = document.createElement("p");
+    this.zeileninfo.id = "sv-zeileninfo";
+    this.zeileninfo.className = "sv-zeileninfo";
+    this.zeileninfo.setAttribute("aria-live", "polite");
+    this.zeileninfo.textContent = "Noch keine passenden Daten eingefügt.";
+    this.$("sv-daten").insertAdjacentElement("afterend", this.zeileninfo);
+    this.$("sv-daten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
     const progress = document.createElement("div");
     progress.id = "sv-fortschritt";
     progress.className = "sv-fortschritt";
@@ -18,6 +25,7 @@ class SofistikAuswertung {
     this.$("sv-leeren").addEventListener("click", () => {
       if (this.busy) return;
       this.$("sv-daten").value = "";
+      this.aktualisiereZeilenanzahl();
       this.$("sv-status").textContent = "Eingabe geleert.";
       this.$("sv-ergebnis").innerHTML = "";
       this.$("sv-dateninfo").innerHTML = "";
@@ -27,6 +35,39 @@ class SofistikAuswertung {
   zahl(s) {
     const n = Number(String(s).trim().replace(",", "."));
     return Number.isFinite(n) ? n : NaN;
+  }
+
+  aktualisiereZeilenanzahl() {
+    const text = this.$("sv-daten").value.trim();
+    if (!text) {
+      this.zeileninfo.textContent = "Noch keine passenden Daten eingefügt.";
+      this.zeileninfo.classList.remove("sv-zeileninfo-ok");
+      return;
+    }
+    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    let delimiter = "\t";
+    if (!lines[0].includes("\t")) delimiter = lines[0].includes(";") ? ";" : null;
+    const split = line => delimiter ? line.split(delimiter).map(v => v.trim()) : line.split(/\s+/);
+    const norm = v => v.toLowerCase().replace(/[\[\]()]/g, "").replace(/ä/g,"a").replace(/ü/g,"u").replace(/−/g,"-");
+    const header = split(lines[0]).map(norm);
+    const find = tests => header.findIndex(h => tests.some(t => h === t || h.startsWith(t + " ") || h.includes(t)));
+    let ix = delimiter ? find(["x"]) : -1;
+    let iy = delimiter ? find(["y"]) : -1;
+    let iz = delimiter ? find(["uz", "u-z", "u z", "verschiebung z", "wz"]) : -1;
+    let start = 0;
+    if (ix < 0 || iy < 0 || iz < 0) { ix=0; iy=1; iz=2; } else start=1;
+    let valid = 0;
+    for (let i=start; i<lines.length; i++) {
+      const cells=split(lines[i]);
+      if (cells.length > Math.max(ix,iy,iz) && [this.zahl(cells[ix]),this.zahl(cells[iy]),this.zahl(cells[iz])].every(Number.isFinite)) valid++;
+    }
+    if (valid) {
+      this.zeileninfo.textContent = `${valid.toLocaleString("de-DE")} gültige Datenzeilen erkannt (${lines.length-start} Datenzeilen insgesamt).`;
+      this.zeileninfo.classList.add("sv-zeileninfo-ok");
+    } else {
+      this.zeileninfo.textContent = "Noch keine gültigen Datenzeilen im erwarteten Format erkannt (X, Y, uz).";
+      this.zeileninfo.classList.remove("sv-zeileninfo-ok");
+    }
   }
 
   parse() {
@@ -202,7 +243,6 @@ class SofistikAuswertung {
         <text x="${bx+27}" y="${by+47}" class="sv-callout-text">uz ${fmt(c.z)} mm</text>
         <circle cx="${x}" cy="${y}" r="5.5" class="sv-eckpunkt-ring"/>`;
     }).join('');
-    const allPoints=d.points.map(p=>`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="2.4" class="sv-stuetzpunkt"><title>X=${fmt(p.x)} m, Y=${fmt(p.y)} m, uz=${fmt(p.z)} mm</title></circle>`).join('');
     const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td></tr>`).join('');
     return `<div class="sv-grafik-wrap"><div class="sv-grafik-kopf"><strong>Lage des Rechtecks mit maximaler Verwindung</strong><span>Zoomen: Mausrad / Pinch · Verschieben: Ziehen · Fenstergröße: an der Ecke ziehen</span></div>
       <div class="sv-grafik-toolbar"><button type="button" class="sv-zoom-reset">Ansicht zurücksetzen</button><span>Die Nummern 1–4 markieren die Eckpunkte.</span></div>
@@ -210,13 +250,42 @@ class SofistikAuswertung {
         <defs><pattern id="sv-grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" class="sv-gridlinie" fill="none"/></pattern></defs>
         <rect x="0" y="0" width="${W}" height="${H}" fill="url(#sv-grid)"/>
         <polygon points="${poly}" class="sv-kontur"/>
-        ${allPoints}
+        <g class="sv-stuetzpunkte"></g>
         <polygon points="${X(best.x)},${Y(best.y)} ${X(best.x)},${Y(best.y+S)} ${X(best.x+L)},${Y(best.y+S)} ${X(best.x+L)},${Y(best.y)}" class="sv-max-rechteck"/>
         ${labels}
         <text x="${W-18}" y="${H-18}" text-anchor="end" class="sv-achsentext">X [m] →</text>
         <text x="18" y="24" class="sv-achsentext">Y [m] ↑</text>
       </svg><div class="sv-legende"><span><i class="sv-legende-kontur"></i> Äußere Koordinatenumrandung</span><span><i class="sv-legende-rechteck"></i> Rechteck mit größter Verwindung</span><span><i class="sv-legende-punkt"></i> SOFiSTiK-Stützpunkte</span></div>
       <div class="sv-eckpunkt-tabelle"><strong>Koordinaten und Verformungen der Rechteck-Eckpunkte</strong><div class="sv-tabelle-scroll"><table><thead><tr><th>Punkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th></tr></thead><tbody>${pointRows}</tbody></table></div></div></div>`;
+  }
+
+  async zeichneStuetzpunkte(points) {
+    const svg=this.$("sv-ergebnis").querySelector(".sv-grafik");
+    const group=svg && svg.querySelector(".sv-stuetzpunkte");
+    if(!group) return;
+    const hull=this.konvexeHuelle(points);
+    const minX=Math.min(...hull.map(p=>p.x)), maxX=Math.max(...hull.map(p=>p.x));
+    const minY=Math.min(...hull.map(p=>p.y)), maxY=Math.max(...hull.map(p=>p.y));
+    const W=920,H=570,pad=115;
+    const scale=Math.min((W-2*pad)/Math.max(maxX-minX,1e-9),(H-2*pad)/Math.max(maxY-minY,1e-9));
+    const ox=(W-(maxX-minX)*scale)/2, oy=(H-(maxY-minY)*scale)/2;
+    const X=x=>ox+(x-minX)*scale, Y=y=>H-(oy+(y-minY)*scale);
+    const ns="http://www.w3.org/2000/svg";
+    const chunk=100;
+    for(let start=0;start<points.length;start+=chunk) {
+      const frag=document.createDocumentFragment();
+      for(let i=start;i<Math.min(start+chunk,points.length);i++) {
+        const p=points[i], circle=document.createElementNS(ns,"circle");
+        circle.setAttribute("cx",X(p.x)); circle.setAttribute("cy",Y(p.y));
+        circle.setAttribute("r","2.4"); circle.setAttribute("class","sv-stuetzpunkt");
+        const title=document.createElementNS(ns,"title");
+        title.textContent=`X=${p.x} m, Y=${p.y} m, uz=${p.z} mm`;
+        circle.appendChild(title); frag.appendChild(circle);
+      }
+      group.appendChild(frag);
+      this.setProgress(95+4*Math.min(start+chunk,points.length)/points.length,`Grafik: Stützpunkte ${Math.min(start+chunk,points.length).toLocaleString("de-DE")} / ${points.length.toLocaleString("de-DE")} …`);
+      await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+    }
   }
 
   aktiviereGrafik() {
@@ -281,9 +350,8 @@ class SofistikAuswertung {
         }
       }
       if(!best) throw new Error("Für die Rechteck-Eckpunkte konnten keine Werte interpoliert werden.");
-      this.setProgress(98,"Ergebnis und Grafik werden erstellt …");
-      await new Promise(resolve=>setTimeout(resolve,0));
-      this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${d.count} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht.`;
+      this.setProgress(96,"Berechnung abgeschlossen – Ergebnis wird angezeigt …");
+      this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${d.count} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht. Die Grafik wird anschließend aufgebaut.`;
       this.$("sv-ergebnis").innerHTML=`
         <div class="kennwerte"><div style="font-size:1.05rem;font-weight:700">Größte Verwindung: ${best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</div>
         <p>Rechteck: ${L} m × ${S} m · Startpunkt X = ${best.x.toLocaleString("de-DE")} m, Y = ${best.y.toLocaleString("de-DE")} m</p></div>
@@ -293,7 +361,14 @@ class SofistikAuswertung {
         <tr><td>3</td><td>${(best.x+L).toFixed(3)}</td><td>${best.y}</td><td>${best.c.toFixed(3)}</td></tr>
         <tr><td>4</td><td>${(best.x+L).toFixed(3)}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.e.toFixed(3)}</td></tr></tbody></table>
         <p class="hinweis">t = |(${best.e.toFixed(3)} − ${best.c.toFixed(3)}) − (${best.b.toFixed(3)} − ${best.a.toFixed(3)})| mm</p>
-        ${this.zeichnung(d,best,L,S)}`;
+        <div class="sv-grafik-ladehinweis" aria-live="polite">Maximale Verwindung ist berechnet. Die grafische Darstellung wird jetzt separat aufgebaut …</div>`;
+      // Das Ergebnis zuerst tatsächlich zeichnen lassen, bevor die aufwendige Grafik startet.
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const grafik=document.createElement("div");
+      grafik.innerHTML=this.zeichnung(d,best,L,S);
+      const ladehinweis=this.$("sv-ergebnis").querySelector(".sv-grafik-ladehinweis");
+      if(ladehinweis) ladehinweis.replaceWith(grafik.firstElementChild);
+      await this.zeichneStuetzpunkte(d.points);
       this.aktiviereGrafik();
       this.$("sv-dateninfo").textContent=`${d.count} gültige Punkte · ${d.points.length} Stützpunkte (unregelmäßiges Netz) · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
       this.setProgress(100,"Fertig.");
