@@ -293,3 +293,11 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .sv-legende-rechteck { border:2px solid #d97706; background:rgba(235,143,0,.28); }
 .sv-legende-punkt { width:9px !important; height:9px !important; border-radius:50% !important; background:#657786; }
 @media (max-width:650px) { .sv-grafik-wrap { padding:.45rem; } .sv-grafik { min-height:180px; } .sv-legende { font-size:.75rem; } }
+
+/* Fortschrittsanzeige und Status während umfangreicher Verwindungsberechnungen */
+.sv-fortschritt { margin:.55rem 0 1rem; padding:.7rem .8rem; border:1px solid #cbd5df; border-radius:7px; background:#f7f9fb; }
+.sv-fortschritt[hidden] { display:none !important; }
+.sv-fortschritt-zeile { display:flex; justify-content:space-between; gap:1rem; margin-bottom:.45rem; color:#263746; font-size:.88rem; }
+.sv-fortschritt-bahn { width:100%; height:12px; overflow:hidden; border-radius:99px; background:#dce3e9; }
+#sv-fortschritt-balken { width:0; height:100%; border-radius:99px; background:linear-gradient(90deg,#2874a6,#39a5a0); transition:width .12s linear; }
+#sv-berechnen:disabled, #sv-leeren:disabled { opacity:.55; cursor:wait; }

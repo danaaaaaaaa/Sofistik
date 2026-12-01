@@ -8,7 +8,15 @@ class SofistikAuswertung {
   constructor() {
     this.$ = id => document.getElementById(id);
     this.$("sv-berechnen").addEventListener("click", () => this.berechnen());
+    const progress = document.createElement("div");
+    progress.id = "sv-fortschritt";
+    progress.className = "sv-fortschritt";
+    progress.hidden = true;
+    progress.innerHTML = `<div class="sv-fortschritt-zeile"><span id="sv-fortschritt-text">Berechnung wird vorbereitet …</span><strong id="sv-fortschritt-prozent">0 %</strong></div><div class="sv-fortschritt-bahn"><div id="sv-fortschritt-balken"></div></div>`;
+    this.$("sv-status").insertAdjacentElement("afterend", progress);
+    this.busy = false;
     this.$("sv-leeren").addEventListener("click", () => {
+      if (this.busy) return;
       this.$("sv-daten").value = "";
       this.$("sv-status").textContent = "Eingabe geleert.";
       this.$("sv-ergebnis").innerHTML = "";
@@ -58,12 +66,10 @@ class SofistikAuswertung {
     const xs=[...new Set(pts.map(p=>p.x))].sort((a,b)=>a-b);
     const ys=[...new Set(pts.map(p=>p.y))].sort((a,b)=>a-b);
     if(xs.length<2 || ys.length<2) throw new Error("Es werden mindestens zwei X- und zwei Y-Koordinaten benötigt.");
-    const triangles=this.triangulate(pts);
-    if(!triangles.length) throw new Error("Die eingegebenen Punkte bilden keine zweidimensionale Fläche. Bitte weitere Koordinaten ergänzen.");
-    return {xs,ys,points:pts,triangles,count:pts.length};
+    return {xs,ys,points:pts,count:pts.length};
   }
 
-  triangulate(points) {
+  async triangulate(points) {
     // Bowyer-Watson-Delaunay-Triangulation für unregelmäßig verteilte SOFiSTiK-Knoten.
     const pts=points.map(p=>({x:p.x,y:p.y,z:p.z}));
     const minX=Math.min(...pts.map(p=>p.x)), maxX=Math.max(...pts.map(p=>p.x));
@@ -97,22 +103,56 @@ class SofistikAuswertung {
       }
       tris=tris.filter((_,i)=>!bad.includes(i));
       for(const e of edges) tris.push([e[0],e[1],pi]);
+      // Browser regelmäßig freigeben, damit die Seite auch bei großen SOFiSTiK-Tabellen reagiert.
+      if (pi % 12 === 0 || pi === n - 1) {
+        this.setProgress(5 + 25 * (pi + 1) / n, `Trianguliere Stützpunkte (${pi + 1} / ${n}) …`);
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
     }
     return tris.filter(t=>t.every(i=>i<n)).map(t=>t.map(i=>pts[i]));
   }
 
+  buildSpatialIndex(d) {
+    const xs=d.points.map(p=>p.x), ys=d.points.map(p=>p.y);
+    const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
+    const nx=48, ny=48, dx=Math.max(maxX-minX,1e-12), dy=Math.max(maxY-minY,1e-12);
+    const bins=Array.from({length:nx*ny},()=>[]);
+    const cellX=x=>Math.max(0,Math.min(nx-1,Math.floor((x-minX)/dx*nx)));
+    const cellY=y=>Math.max(0,Math.min(ny-1,Math.floor((y-minY)/dy*ny)));
+    const triangles=[];
+    for (const raw of d.triangles) {
+      const [a,b,c]=raw, den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);
+      if (Math.abs(den)<1e-12) continue;
+      const tri={a,b,c,den,minX:Math.min(a.x,b.x,c.x),maxX:Math.max(a.x,b.x,c.x),minY:Math.min(a.y,b.y,c.y),maxY:Math.max(a.y,b.y,c.y)};
+      const i0=cellX(tri.minX), i1=cellX(tri.maxX), j0=cellY(tri.minY), j1=cellY(tri.maxY);
+      for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++) bins[j*nx+i].push(tri);
+      triangles.push(tri);
+    }
+    d.index={bins,nx,ny,minX,maxX,minY,maxY,dx,dy,cellX,cellY,triangles};
+  }
+
   interp(d,x,y) {
+    const idx=d.index;
+    if(x<idx.minX-1e-8||x>idx.maxX+1e-8||y<idx.minY-1e-8||y>idx.maxY+1e-8) return NaN;
+    const candidates=idx.bins[idx.cellY(y)*idx.nx+idx.cellX(x)];
     const eps=1e-8;
-    for(const tri of d.triangles) {
-      const [a,b,c]=tri;
-      const den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);
-      if(Math.abs(den)<1e-12) continue;
+    for(const tri of candidates) {
+      if(x<tri.minX-eps||x>tri.maxX+eps||y<tri.minY-eps||y>tri.maxY+eps) continue;
+      const {a,b,c,den}=tri;
       const u=((b.y-c.y)*(x-c.x)+(c.x-b.x)*(y-c.y))/den;
       const v=((c.y-a.y)*(x-c.x)+(a.x-c.x)*(y-c.y))/den;
       const w=1-u-v;
       if(u>=-eps&&v>=-eps&&w>=-eps) return u*a.z+v*b.z+w*c.z;
     }
-    return NaN; // keine Extrapolation außerhalb der von Datenpunkten aufgespannten Fläche
+    return NaN;
+  }
+
+  setProgress(percent, message) {
+    const p=Math.max(0,Math.min(100,percent));
+    const bar=this.$("sv-fortschritt-balken"), label=this.$("sv-fortschritt-prozent"), text=this.$("sv-fortschritt-text");
+    if(bar) bar.style.width=`${p}%`;
+    if(label) label.textContent=`${Math.round(p)} %`;
+    if(text) text.textContent=message;
   }
 
   konvexeHuelle(points) {
@@ -163,29 +203,50 @@ class SofistikAuswertung {
       </svg><div class="sv-legende"><span><i class="sv-legende-kontur"></i> Äußere Koordinatenumrandung</span><span><i class="sv-legende-rechteck"></i> Rechteck mit größter Verwindung</span><span><i class="sv-legende-punkt"></i> SOFiSTiK-Stützpunkte</span></div></div>`;
   }
 
-  berechnen() {
+  async berechnen() {
+    if (this.busy) return;
+    this.busy = true;
+    const button=this.$("sv-berechnen"), clear=this.$("sv-leeren"), progress=this.$("sv-fortschritt");
+    button.disabled=true; clear.disabled=true; progress.hidden=false;
+    this.$("sv-ergebnis").innerHTML="";
+    this.$("sv-status").textContent="Berechnung läuft …";
+    this.setProgress(1,"Eingabedaten werden eingelesen …");
+    await new Promise(resolve=>setTimeout(resolve,20));
     try {
       const d=this.parse(), L=this.zahl(this.$("sv-laenge").value), S=this.zahl(this.$("sv-spur").value);
       const step=this.zahl(this.$("sv-schritt").value);
       if(!(L>0&&S>0&&step>0)) throw new Error("Länge, Spurweite und Suchraster müssen größer als 0 sein.");
       const xmin=Math.min(...d.points.map(p=>p.x)), xmax=Math.max(...d.points.map(p=>p.x)), ymin=Math.min(...d.points.map(p=>p.y)), ymax=Math.max(...d.points.map(p=>p.y));
       if(xmax-xmin<L || ymax-ymin<S) throw new Error("Der Koordinatenbereich ist kleiner als das gewählte Rechteck.");
+      d.triangles=await this.triangulate(d.points);
+      if(!d.triangles.length) throw new Error("Die eingegebenen Punkte bilden keine zweidimensionale Fläche. Bitte weitere Koordinaten ergänzen.");
+      this.setProgress(32,"Räumlichen Suchindex aufbauen …");
+      await new Promise(resolve=>setTimeout(resolve,0));
+      this.buildSpatialIndex(d);
       const starts=(min,max,extent)=>{
         const end=max-extent, a=[];
         for(let v=min;v<end-1e-8;v+=step) a.push(v);
         a.push(end);
         return [...new Set(a.map(v=>Number(v.toFixed(9))))];
       };
-      const xx=starts(xmin,xmax,L), yy=starts(ymin,ymax,S);
-      let best=null, valid=0;
+      const xx=starts(xmin,xmax,L), yy=starts(ymin,ymax,S), total=xx.length*yy.length;
+      let best=null, valid=0, done=0;
       for(const x of xx) for(const y of yy) {
         const a=this.interp(d,x,y), b=this.interp(d,x,y+S);
         const c=this.interp(d,x+L,y), e=this.interp(d,x+L,y+S);
-        if(![a,b,c,e].every(Number.isFinite)) continue;
-        const t=Math.abs((e-c)-(b-a)); valid++;
-        if(!best || t>best.t) best={x,y,t,a,b,c,e};
+        if([a,b,c,e].every(Number.isFinite)) {
+          const t=Math.abs((e-c)-(b-a)); valid++;
+          if(!best || t>best.t) best={x,y,t,a,b,c,e};
+        }
+        done++;
+        if(done%180===0 || done===total) {
+          this.setProgress(35+60*done/total,`Untersuche Rechtecklagen (${done.toLocaleString("de-DE")} / ${total.toLocaleString("de-DE")}) …`);
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
       }
       if(!best) throw new Error("Für die Rechteck-Eckpunkte konnten keine Werte interpoliert werden.");
+      this.setProgress(98,"Ergebnis und Grafik werden erstellt …");
+      await new Promise(resolve=>setTimeout(resolve,0));
       this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${d.count} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht.`;
       this.$("sv-ergebnis").innerHTML=`
         <div class="kennwerte"><div style="font-size:1.05rem;font-weight:700">Größte Verwindung: ${best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</div>
@@ -198,9 +259,15 @@ class SofistikAuswertung {
         <p class="hinweis">t = |(${best.e.toFixed(3)} − ${best.c.toFixed(3)}) − (${best.b.toFixed(3)} − ${best.a.toFixed(3)})| mm</p>
         ${this.zeichnung(d,best,L,S)}`;
       this.$("sv-dateninfo").textContent=`${d.count} gültige Punkte · ${d.points.length} Stützpunkte (unregelmäßiges Netz) · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
+      this.setProgress(100,"Fertig.");
     } catch(e) {
       this.$("sv-status").innerHTML=`<span class="fehler">${e.message}</span>`;
       this.$("sv-ergebnis").innerHTML="";
+      this.setProgress(100,"Berechnung mit Fehler beendet.");
+    } finally {
+      this.busy=false; button.disabled=false; clear.disabled=false;
+      // Balken kurz sichtbar lassen, damit 100 % wahrgenommen werden; danach ausblenden.
+      setTimeout(()=>{ if(!this.busy) progress.hidden=true; },1800);
     }
   }
 }
