@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * app.js - Start der Sofistik-Modellierung: Navigation über die Adresse (#modellierung = Widerlager, #rahmen = Rahmen).
+ * app.js - Start der Sofistik-Modellierung: Navigation über die Adresse (#modellierung = Widerlager, #rahmen = Rahmen, #aqua = Material).
  * Die Seiten selbst (Widerlager, Rahmen, 3D-Ansicht, SOFiMSHC-Ausgabe) stehen in modellierung.js.
  */
 
@@ -22,13 +22,14 @@ function canvasVorbereiten(cv) {
 const BEREICHE = {
   modellierung: { titel: "Widerlager", sektion: "modellierung" },
   rahmen: { titel: "Rahmen", sektion: "rahmen" },
+  aqua: { titel: "Material (AQUA)", sektion: "aqua" },
 };
 
 class App {
   constructor() {
     Kopfleiste.init();
     Sichtbarkeit.init();
-    this.seiten = { modellierung: new ModellierungSeite(), rahmen: new RahmenSeite() };
+    this.seiten = { modellierung: new ModellierungSeite(), rahmen: new RahmenSeite(), aqua: new AquaSeite() };
     this.info = new InfoPanel();
     // verschiebbare Spaltentrenner zwischen Eingabe und Ergebnissen
     document.querySelectorAll("section.seite").forEach(sec => new Spaltentrenner(sec));

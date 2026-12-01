@@ -5,6 +5,7 @@ Eigenständige Web-App (reines HTML/JS, keine Bibliotheken, GitHub Pages, PC und
 ## Bereiche
 - **Widerlager** (`#modellierung`): Bodenplatte, Widerlagerwand, Kammerwand (optional bündige Rückseite), Flügelwände.
 - **Rahmen** (`#rahmen`): Vollrahmen (Sohlplatte) und Halbrahmen (Fundamente).
+- **Material (AQUA)** (`#aqua`): Eingabeblock für Sofistik AQUA (Norm, Einheiten, Beton, Betonstahl) zum Kopieren.
 
 ## Dateien
 | Datei | Inhalt |
@@ -13,6 +14,7 @@ Eigenständige Web-App (reines HTML/JS, keine Bibliotheken, GitHub Pages, PC und
 | `style.css` | Layout (aus dem Statik-Rechner übernommen) |
 | `app.js` | Navigation über die Adresse, `canvasVorbereiten()` |
 | `modellierung.js` | Geometrie (Schalen, Überlappungen), Zeichnung, 3D-Ansicht, SOFiMSHC-Ausgabe (SPT → SLN → SAR) |
+| `aqua.js` | AQUA-Materialblock (Berechnung ffat, Text, Eingabe, Kopieren) |
 | `info.js` | Info-Fenster („i“) |
 | `util.js`, `slots.js`, `verlauf.js`, `trenner.js`, `sichtbar.js` | gemeinsame Hilfen (Zahlenformat, Speicherplätze, Rückgängig, Spaltentrenner, Ein-/Ausblenden von Feldern) |
 

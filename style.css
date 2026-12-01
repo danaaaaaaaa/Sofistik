@@ -258,3 +258,6 @@ table.koord tr.ueb { background: #fff6e5; }
 /* Lasten je Einwirkungskategorie (aufklappbar) */
 details.lastgruppe { border: 1px solid var(--rand, #ccc); border-radius: 6px; padding: 4px 10px; margin: 8px 0; }
 details.lastgruppe > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+
+/* AQUA-Ausgabe: Block zum Kopieren */
+pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand); border-radius: 6px; background: #f6f8fa; font: 13px ui-monospace, Menlo, Consolas, monospace; overflow-x: auto; white-space: pre; user-select: all; }

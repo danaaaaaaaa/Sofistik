@@ -25,7 +25,7 @@
     <!-- ===== Modellierung: Widerlager ===== -->
     <section id="tab-modellierung" class="seite">
       <div class="eingabe">
-        <nav class="unternav"><a href="#modellierung" class="aktiv">Widerlager</a><a href="#rahmen">Rahmen</a></nav>
+        <nav class="unternav"><a href="#modellierung" class="aktiv">Widerlager</a><a href="#rahmen">Rahmen</a><a href="#aqua">Material (AQUA)</a></nav>
         <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="mo-slots"></div></div>
         <h2>Betonwiderlager <button type="button" class="info" data-info="modWiderlager">i</button></h2>
         <p class="hinweis">Schalenmodell: Jedes Bauteil wird in seiner Mittelfläche definiert, die Dicke ergibt den Volumenkörper. Z nach oben, Y quer zur Brückenachse (Mitte = 0), X = 0 an der Vorderseite der Widerlagerwand. Alle Maße in m.</p>
@@ -103,7 +103,7 @@
     <!-- ===== Modellierung: Rahmen ===== -->
     <section id="tab-rahmen" class="seite">
       <div class="eingabe">
-        <nav class="unternav"><a href="#modellierung">Widerlager</a><a href="#rahmen" class="aktiv">Rahmen</a></nav>
+        <nav class="unternav"><a href="#modellierung">Widerlager</a><a href="#rahmen" class="aktiv">Rahmen</a><a href="#aqua">Material (AQUA)</a></nav>
         <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="ra-slots"></div></div>
         <h2>Rahmenbauwerk <button type="button" class="info" data-info="modRahmen">i</button></h2>
         <p class="hinweis">Schalenmodell: Mittelflächen in den Systemlinien der Wände, Sohle/Fundament und Decke, die Dicke ergibt den Volumenkörper. Querschnitt in der X–Z-Ebene (X = 0 an der linken Innenkante), Z nach oben, Y = Bauwerkslänge (0 bis L). Alle Maße in m.</p>
@@ -169,6 +169,44 @@
       </section>
 
 
+    <!-- ===== Material: AQUA ===== -->
+    <section id="tab-aqua" class="seite">
+      <div class="eingabe">
+        <nav class="unternav"><a href="#modellierung">Widerlager</a><a href="#rahmen">Rahmen</a><a href="#aqua" class="aktiv">Material (AQUA)</a></nav>
+        <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="aq-slots"></div></div>
+        <h2>Materialdefinition AQUA <button type="button" class="info" data-info="modAqua">i</button></h2>
+        <h3>Beton</h3>
+        <div class="raster">
+          <label><span>Festigkeitsklasse</span><select id="aq-betoKl"></select></label>
+          <label><span>Material-Nr.</span><input type="number" id="aq-betoNr" value="1" min="1" step="1"></label>
+          <label class="cb" style="grid-column:1 / -1"><input type="checkbox" id="aq-ffat" checked> Ermüdungsfestigkeit ffat ausgeben</label>
+        </div>
+        <h3>Betonstahl</h3>
+        <div class="raster">
+          <label><span>Material-Nr.</span><input type="number" id="aq-stahlNr" value="10" min="1" step="1"></label>
+          <label><span>Streckgrenze fyk [N/mm²]</span><input type="number" id="aq-stahlFy" value="500" min="1" step="any"></label>
+          <label><span>Bezeichnung</span><input type="text" id="aq-stahlBez" value="BSt 500S"></label>
+          <label><span>Wärmedehnzahl ALFA [1/K]</span><input type="text" id="aq-alfa" value="1.0E-5"></label>
+        </div>
+        <h3>Norm und Einheiten</h3>
+        <div class="raster">
+          <label><span>Norm</span><input type="text" id="aq-norm" value="DIN"></label>
+          <label><span>Normdatei</span><input type="text" id="aq-normDatei" value="en1992-2004"></label>
+          <label><span>Land (COUN)</span><input type="number" id="aq-coun" value="49" min="0" step="1"></label>
+          <label><span>Kategorie (CAT)</span><select id="aq-cat"><option value="A">A – Fußgänger</option><option value="B">B – Autobahn</option><option value="C">C – Bahn</option></select></label>
+          <label><span>Einheitensystem UNIE</span><input type="number" id="aq-unie" value="2" min="0" step="1"></label>
+          <label><span>Einheitensystem UNIA</span><input type="number" id="aq-unia" value="2" min="0" step="1"></label>
+        </div>
+        <button type="button" id="aq-beispiel">Standardwerte laden</button>
+      </div>
+      <div class="ergebnisse">
+        <h3>AQUA-Block zum Kopieren</h3>
+        <p><button type="button" id="aq-kopieren">Block kopieren</button> <span id="aq-kopiert" class="hinweis"></span></p>
+        <p class="hinweis" id="aq-info"></p>
+        <pre id="aq-text" class="code"></pre>
+      </div>
+    </section>
+
   </main>
 
   <script src="util.js"></script>
@@ -178,6 +216,7 @@
   <script src="sichtbar.js"></script>
   <script src="info.js"></script>
   <script src="modellierung.js"></script>
+  <script src="aqua.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

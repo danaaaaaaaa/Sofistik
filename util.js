@@ -16,3 +16,14 @@ function zahl(id) {
   const v = parseFloat(document.getElementById(id).value);
   return Number.isFinite(v) ? v : 0;
 }
+
+/** Kopiert Text in die Zwischenablage (mit Ersatzweg für Browser ohne Clipboard-API). @returns {Promise<boolean>} true bei Erfolg */
+async function kopiereText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* Ersatzweg unten */ }
+  const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}

@@ -34,6 +34,15 @@ const INFO = {
     text: "Die Anschlussbereiche der Mittelflächen werden als „<Bauteil> Überlappungsbereich“ von den freien Bereichen getrennt und sind einzeln ein- und ausblendbar. Vouten, schiefwinklige Rahmen, Flügel und Kappen sind nicht berücksichtigt.",
     normen: [],
   },
+  modAqua: {
+    titel: "Materialdefinition für Sofistik AQUA",
+    formeln: [
+      "ffat = 0,85 · 1,0 · fck / 1,5 · (1 − fck / 250)   [N/mm²]",
+      "Beispiel C35/45: ffat = 0,85 · 35 / 1,5 · (1 − 35/250) = 17,06 N/mm²",
+    ],
+    text: "Der Block wird aus den Eingaben erzeugt und enthält Norm, Einheiten, Beton (BETO) und Betonstahl (STAH). Die Materialnummern müssen zu MNR bzw. MBW im SOFiMSHC-Auszug passen.",
+    normen: [],
+  },
 };
 
 /** HTML eines Info-Symbols für den Schlüssel (leer, wenn der Schlüssel unbekannt ist). */

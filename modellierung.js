@@ -137,9 +137,12 @@ class Bauwerk {
     const Tn = n => [o.flip ? -n[0] : n[0], n[1], n[2]];                          // Normale
     const bauteile = [], koerper = [], gruppen = [];
     let nPkt = 1, nFl = 1;
+    const zerlegt = schalen.map(sc => sc.zerlegen(schalen).sort((a, b) => a.ueb - b.ueb));
+    // alle Eckpunkte des Modells (Ausgabekoordinaten): Auf Randkanten liegende Punkte werden dort als Knoten eingefügt
+    const eckpunkte = zerlegt.flatMap((teile, i) => teile.flatMap(tl => tl.poly.map(([s, v]) => T(schalen[i].punkt(s, v)))));
     schalen.forEach((sc, k) => {
       const basis = o.nummern[sc.name] !== undefined ? o.nummern[sc.name] : 100 * (k + 1), farbe = Bauwerk.FARBEN[sc.name] || "#777";
-      const teile = sc.zerlegen(schalen).sort((a, b) => a.ueb - b.ueb);
+      const teile = zerlegt[k];
       const knoten = [], index = new Map();
       const nr0 = o.fort ? nPkt : basis + 1, fnr0 = o.fort ? nFl : basis + 1;
       const knotenNr = p => {                                                      // Knoten je Bauteil eindeutig nummerieren
@@ -152,7 +155,7 @@ class Bauwerk {
       teile.forEach((tl, i) => {
         const pts = tl.poly.map(([s, v]) => T(sc.punkt(s, v))), A = Math.abs(Poly2.flaeche(tl.poly));
         const gname = tl.ueb ? `${sc.name} Überlappungsbereich` : sc.name;
-        flaechen.push({ nr: fnr0 + i, pn: pts.map(knotenNr), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + 1 : grp, t: sc.t });
+        flaechen.push({ nr: fnr0 + i, pn: Bauwerk._randpunkte(pts, eckpunkte).map(knotenNr), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + 1 : grp, t: sc.t });
         if (tl.ueb) aUeb += A; else aFrei += A;
         koerper.push(Bauwerk._koerper(pts, Tn(sc.n), sc.t, gname, tl.ueb, sc.grund, farbe));
       });
@@ -163,6 +166,30 @@ class Bauwerk {
     });
     const v = bauteile.reduce((s, b) => s + (b.aFrei + b.aUeb) * b.t, 0), vUeb = bauteile.reduce((s, b) => s + b.aUeb * b.t, 0);
     return { bauteile, koerper, gruppen, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
+  }
+
+  /**
+   * Umrandung für die FE-Eingabe: Jede Randkante wird an allen Modellpunkten geteilt, die auf ihr liegen (auch an Punkten
+   * anderer Bauteile). So enden Linien benachbarter Flächen immer in gemeinsamen Punkten (keine T-Anschlüsse, keine
+   * teilweise überlappenden Linien); doppelte Punkte werden entfernt.
+   * @param {number[][]} pts Eckpunkte der Fläche, @param {number[][]} alle alle Eckpunkte des Modells
+   * @returns {number[][]} Umrandungspunkte in unveränderter Umlaufrichtung
+   */
+  static _randpunkte(pts, alle) {
+    const TOL = 1e-6, out = [], gleich = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < TOL;
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length], e = Vek.add(q, p, -1), l2 = Vek.dot(e, e);
+      out.push(p);
+      if (l2 < TOL * TOL) return;
+      const auf = [];
+      for (const c of alle) {
+        const t = Vek.dot(Vek.add(c, p, -1), e) / l2;                              // Lage entlang der Kante (0 … 1)
+        if (t * Math.sqrt(l2) < TOL || (1 - t) * Math.sqrt(l2) < TOL) continue;    // Endpunkte nicht erneut einfügen
+        if (gleich(c, Vek.add(p, e, t))) auf.push({ t, c });
+      }
+      auf.sort((a, b) => a.t - b.t).forEach(a => { if (!gleich(a.c, out[out.length - 1])) out.push(a.c); });
+    });
+    return out.filter((p, i) => !gleich(p, out[(i + out.length - 1) % out.length]));   // aufeinanderfolgende Duplikate entfernen
   }
 
   /** Volumenkörper eines Flächenstücks: Ring unten (−t/2), Ring oben (+t/2); Flächen mit nach außen zeigender Normale. */
@@ -465,6 +492,9 @@ class ModellSeite {
     this.aktualisiere();
   }
 
+  /** Bezeichnung für BEZ: „Überlappungsbereich“ wird zu „Überlappung“; Sofistik verarbeitet höchstens 32 Zeichen. */
+  static bezeichnung(name) { return name.replace("Überlappungsbereich", "Überlappung").slice(0, 32); }
+
   /** Element mit dem Präfix dieser Seite */
   id(name) { return document.getElementById(this.p + name); }
 
@@ -613,7 +643,7 @@ class ModellSeite {
         });
         // SAR-Attribute: Material (MNR, MBW), Dicke, Bezeichnung, Gruppe; Bettung (CB/CT) nur bei gebetteten Bauteilen; optional regelmäßige Vernetzung
         const gebettet = m.sofBett && /^(Bodenplatte|Sohlplatte|Fundament)/.test(b.name);
-        const teile = [`SAR NR ${f.nr}`, m.sofMnr ? `MNR ${m.sofMnr}` : "", m.sofMbw ? `MBW ${m.sofMbw}` : "", `T ${z(f.t)}`, `BEZ '${f.gruppe}'`, `GRP ${f.grp}`,
+        const teile = [`SAR NR ${f.nr}`, m.sofMnr ? `MNR ${m.sofMnr}` : "", m.sofMbw ? `MBW ${m.sofMbw}` : "", `T ${+(f.t * 1000).toFixed(1)}[mm]`, `BEZ '${ModellSeite.bezeichnung(f.gruppe)}'`, `GRP ${f.grp}`,
           gebettet && m.sofCB ? `CB ${m.sofCB}` : "", gebettet && m.sofCT ? `CT ${m.sofCT}` : "", m.sofMctl ? "MCTL REGM" : ""];
         sar.push(teile.filter(Boolean).join(" "), `SARB TYP AUS NL ${rand.join(",")}`);
       }
@@ -638,14 +668,7 @@ class ModellSeite {
   async _kopiere(i, art) {
     if (!this.erg || this.erg.fehler) return;
     const text = this._text(i === null ? this.erg.bauteile : [this.erg.bauteile[i]], art), st = this.id("kopiert");
-    let ok = false;
-    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { /* Fallback unten */ }
-    if (!ok) {
-      const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-      ta.remove();
-    }
+    const ok = await kopiereText(text);
     st.textContent = ok ? `${text.split("\n").length} Zeilen kopiert.` : "Kopieren nicht möglich – Browser blockiert die Zwischenablage.";
   }
 }
