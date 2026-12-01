@@ -70,7 +70,7 @@ class SofistikAuswertung {
     }
   }
 
-  parse() {
+  async parse() {
     const text = this.$("sv-daten").value.trim();
     if (!text) throw new Error("Bitte zuerst eine Verformungstabelle einfügen.");
     const zeilen = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
@@ -89,11 +89,17 @@ class SofistikAuswertung {
     if (ix < 0 || iy < 0 || iz < 0) { ix=0; iy=1; iz=2; }
     else start = 1;
     const punkte = [];
-    for (let i=start; i<zeilen.length; i++) {
-      const c=split(zeilen[i]);
-      if (c.length < Math.max(ix,iy,iz)+1) continue;
-      const x=this.zahl(c[ix]), y=this.zahl(c[iy]), raw=this.zahl(c[iz]);
-      if ([x,y,raw].every(Number.isFinite)) punkte.push({x,y,z:raw*(this.$("sv-einheit").value==="m"?1000:1)});
+    const faktor=this.$("sv-einheit").value==="m"?1000:1;
+    for (let block=start; block<zeilen.length; block+=50) {
+      const ende=Math.min(block+50,zeilen.length);
+      for (let i=block; i<ende; i++) {
+        const c=split(zeilen[i]);
+        if (c.length < Math.max(ix,iy,iz)+1) continue;
+        const x=this.zahl(c[ix]), y=this.zahl(c[iy]), raw=this.zahl(c[iz]);
+        if ([x,y,raw].every(Number.isFinite)) punkte.push({x,y,z:raw*faktor});
+      }
+      this.setProgress(2+3*ende/zeilen.length,`Lese Verschiebungswerte (${ende.toLocaleString("de-DE")} / ${zeilen.length}) …`);
+      await new Promise(resolve=>setTimeout(resolve,0));
     }
     if (punkte.length < 3) throw new Error("Es wurden weniger als drei gültige Datenpunkte erkannt. Bitte Spalten X, Y und uz prüfen.");
     // Doppelte Koordinaten verhindern eine eindeutige Interpolation.
@@ -145,15 +151,15 @@ class SofistikAuswertung {
       tris=tris.filter((_,i)=>!bad.includes(i));
       for(const e of edges) tris.push([e[0],e[1],pi]);
       // Browser regelmäßig freigeben, damit die Seite auch bei großen SOFiSTiK-Tabellen reagiert.
-      if (pi % 12 === 0 || pi === n - 1) {
-        this.setProgress(5 + 25 * (pi + 1) / n, `Trianguliere Stützpunkte (${pi + 1} / ${n}) …`);
+      if ((pi + 1) % 50 === 0 || pi === n - 1) {
+        this.setProgress(5 + 25 * (pi + 1) / n, `Trianguliere Stützpunkte in 50er-Blöcken (${pi + 1} / ${n}) …`);
         await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
     return tris.filter(t=>t.every(i=>i<n)).map(t=>t.map(i=>pts[i]));
   }
 
-  buildSpatialIndex(d) {
+  async buildSpatialIndex(d) {
     const xs=d.points.map(p=>p.x), ys=d.points.map(p=>p.y);
     const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
     const nx=48, ny=48, dx=Math.max(maxX-minX,1e-12), dy=Math.max(maxY-minY,1e-12);
@@ -161,13 +167,19 @@ class SofistikAuswertung {
     const cellX=x=>Math.max(0,Math.min(nx-1,Math.floor((x-minX)/dx*nx)));
     const cellY=y=>Math.max(0,Math.min(ny-1,Math.floor((y-minY)/dy*ny)));
     const triangles=[];
-    for (const raw of d.triangles) {
-      const [a,b,c]=raw, den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);
-      if (Math.abs(den)<1e-12) continue;
-      const tri={a,b,c,den,minX:Math.min(a.x,b.x,c.x),maxX:Math.max(a.x,b.x,c.x),minY:Math.min(a.y,b.y,c.y),maxY:Math.max(a.y,b.y,c.y)};
-      const i0=cellX(tri.minX), i1=cellX(tri.maxX), j0=cellY(tri.minY), j1=cellY(tri.maxY);
-      for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++) bins[j*nx+i].push(tri);
-      triangles.push(tri);
+    for (let start=0; start<d.triangles.length; start+=50) {
+      const end=Math.min(start+50,d.triangles.length);
+      for (let k=start; k<end; k++) {
+        const raw=d.triangles[k];
+        const [a,b,c]=raw, den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);
+        if (Math.abs(den)<1e-12) continue;
+        const tri={a,b,c,den,minX:Math.min(a.x,b.x,c.x),maxX:Math.max(a.x,b.x,c.x),minY:Math.min(a.y,b.y,c.y),maxY:Math.max(a.y,b.y,c.y)};
+        const i0=cellX(tri.minX), i1=cellX(tri.maxX), j0=cellY(tri.minY), j1=cellY(tri.maxY);
+        for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++) bins[j*nx+i].push(tri);
+        triangles.push(tri);
+      }
+      this.setProgress(30+5*end/d.triangles.length,`Baue Suchindex (${end.toLocaleString("de-DE")} / ${d.triangles.length.toLocaleString("de-DE")}) …`);
+      await new Promise(resolve=>setTimeout(resolve,0));
     }
     d.index={bins,nx,ny,minX,maxX,minY,maxY,dx,dy,cellX,cellY,triangles};
   }
@@ -318,7 +330,7 @@ class SofistikAuswertung {
     this.setProgress(1,"Eingabedaten werden eingelesen …");
     await new Promise(resolve=>setTimeout(resolve,20));
     try {
-      const d=this.parse(), L=this.zahl(this.$("sv-laenge").value), S=this.zahl(this.$("sv-spur").value);
+      const d=await this.parse(), L=this.zahl(this.$("sv-laenge").value), S=this.zahl(this.$("sv-spur").value);
       const step=this.zahl(this.$("sv-schritt").value);
       if(!(L>0&&S>0&&step>0)) throw new Error("Länge, Spurweite und Suchraster müssen größer als 0 sein.");
       const xmin=Math.min(...d.points.map(p=>p.x)), xmax=Math.max(...d.points.map(p=>p.x)), ymin=Math.min(...d.points.map(p=>p.y)), ymax=Math.max(...d.points.map(p=>p.y));
@@ -327,7 +339,7 @@ class SofistikAuswertung {
       if(!d.triangles.length) throw new Error("Die eingegebenen Punkte bilden keine zweidimensionale Fläche. Bitte weitere Koordinaten ergänzen.");
       this.setProgress(32,"Räumlichen Suchindex aufbauen …");
       await new Promise(resolve=>setTimeout(resolve,0));
-      this.buildSpatialIndex(d);
+      await this.buildSpatialIndex(d);
       const starts=(min,max,extent)=>{
         const end=max-extent, a=[];
         for(let v=min;v<end-1e-8;v+=step) a.push(v);
@@ -336,18 +348,20 @@ class SofistikAuswertung {
       };
       const xx=starts(xmin,xmax,L), yy=starts(ymin,ymax,S), total=xx.length*yy.length;
       let best=null, valid=0, done=0;
-      for(const x of xx) for(const y of yy) {
-        const a=this.interp(d,x,y), b=this.interp(d,x,y+S);
-        const c=this.interp(d,x+L,y), e=this.interp(d,x+L,y+S);
-        if([a,b,c,e].every(Number.isFinite)) {
-          const t=Math.abs((e-c)-(b-a)); valid++;
-          if(!best || t>best.t) best={x,y,t,a,b,c,e};
+      for(let block=0; block<total; block+=50) {
+        const end=Math.min(block+50,total);
+        for(let k=block;k<end;k++) {
+          const x=xx[Math.floor(k/yy.length)], y=yy[k%yy.length];
+          const a=this.interp(d,x,y), b=this.interp(d,x,y+S);
+          const c=this.interp(d,x+L,y), e=this.interp(d,x+L,y+S);
+          if([a,b,c,e].every(Number.isFinite)) {
+            const t=Math.abs((e-c)-(b-a)); valid++;
+            if(!best || t>best.t) best={x,y,t,a,b,c,e};
+          }
+          done++;
         }
-        done++;
-        if(done%180===0 || done===total) {
-          this.setProgress(35+60*done/total,`Untersuche Rechtecklagen (${done.toLocaleString("de-DE")} / ${total.toLocaleString("de-DE")}) …`);
-          await new Promise(resolve=>setTimeout(resolve,0));
-        }
+        this.setProgress(35+60*done/total,`Untersuche Rechtecklagen in 50er-Blöcken (${done.toLocaleString("de-DE")} / ${total.toLocaleString("de-DE")}) …`);
+        await new Promise(resolve=>setTimeout(resolve,0));
       }
       if(!best) throw new Error("Für die Rechteck-Eckpunkte konnten keine Werte interpoliert werden.");
       this.setProgress(96,"Berechnung abgeschlossen – Ergebnis wird angezeigt …");
