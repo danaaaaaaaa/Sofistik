@@ -181,26 +181,62 @@ class SofistikAuswertung {
       {n:3,x:best.x+L,y:best.y,z:best.c,dx:12,dy:24,anchor:'start'},
       {n:4,x:best.x+L,y:best.y+S,z:best.e,dx:12,dy:-14,anchor:'start'}
     ];
-    const labels=corners.map(c=>{
-      const x=X(c.x), y=Y(c.y), anchor=x<W/2?'start':'end';
-      const tx=x+(anchor==='start'?13:-13), ty=Math.max(48,Math.min(H-18,y+(y<H/2?48:-15)));
-      const lines=[`P${c.n}: (${fmt(c.x)}; ${fmt(c.y)}) m`,`uz = ${fmt(c.z)} mm`];
-      const width=178, height=39, rx=anchor==='end'?tx-width+4:tx-4;
-      return `<circle cx="${x}" cy="${y}" r="5.5" class="sv-eckpunkt"/><path d="M ${x} ${y} L ${tx} ${ty-5}" class="sv-fuehrung"/><rect x="${rx}" y="${ty-18}" width="${width}" height="${height}" rx="5" class="sv-label-bg"/><text x="${tx}" y="${ty-3}" text-anchor="${anchor}" class="sv-label"><tspan>${lines[0]}</tspan><tspan x="${tx}" dy="15">${lines[1]}</tspan></text>`;
+    // Eckpunkt-Informationen als außenliegende Callouts mit Führungslinie.
+    // Die Karten werden außerhalb des Rechtecks angeordnet; ihre Positionen
+    // werden zusätzlich innerhalb der Zeichenfläche gehalten.
+    const labels=corners.map((c,i)=>{
+      const x=X(c.x), y=Y(c.y), bw=178, bh=54, gap=18;
+      const right=(i===2 || i===3), below=(i===0 || i===2);
+      let bx=right ? x+gap : x-gap-bw;
+      let by=below ? y+gap : y-gap-bh;
+      bx=Math.max(8,Math.min(W-bw-8,bx));
+      by=Math.max(8,Math.min(H-bh-8,by));
+      const tx=right ? bx : bx+bw, ty=below ? by : by+bh;
+      const lineEndX=Math.max(bx,Math.min(bx+bw,x));
+      const lineEndY=Math.max(by,Math.min(by+bh,y));
+      return `<path d="M ${x} ${y} L ${lineEndX} ${lineEndY}" class="sv-callout-linie"/>
+        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" class="sv-callout-box"/>
+        <circle cx="${bx+13}" cy="${by+15}" r="9" class="sv-eckpunkt"/><text x="${bx+13}" y="${by+19}" text-anchor="middle" class="sv-punktnummer">${c.n}</text>
+        <text x="${bx+27}" y="${by+17}" class="sv-callout-text">X ${fmt(c.x)} m</text>
+        <text x="${bx+27}" y="${by+32}" class="sv-callout-text">Y ${fmt(c.y)} m</text>
+        <text x="${bx+27}" y="${by+47}" class="sv-callout-text">uz ${fmt(c.z)} mm</text>
+        <circle cx="${x}" cy="${y}" r="5.5" class="sv-eckpunkt-ring"/>`;
     }).join('');
     const allPoints=d.points.map(p=>`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="2.4" class="sv-stuetzpunkt"><title>X=${fmt(p.x)} m, Y=${fmt(p.y)} m, uz=${fmt(p.z)} mm</title></circle>`).join('');
-    return `<div class="sv-grafik-wrap"><div class="sv-grafik-kopf"><strong>Lage des Rechtecks mit maximaler Verwindung</strong><span>Außenkontur der eingegebenen Koordinaten · Maßstäbliche XY-Darstellung</span></div>
-      <svg class="sv-grafik" viewBox="0 0 ${W} ${H}" role="img" aria-label="Koordinatenumrandung mit markiertem Rechteck der maximalen Verwindung">
+    const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td></tr>`).join('');
+    return `<div class="sv-grafik-wrap"><div class="sv-grafik-kopf"><strong>Lage des Rechtecks mit maximaler Verwindung</strong><span>Zoomen: Mausrad / Pinch · Verschieben: Ziehen · Fenstergröße: an der Ecke ziehen</span></div>
+      <div class="sv-grafik-toolbar"><button type="button" class="sv-zoom-reset">Ansicht zurücksetzen</button><span>Die Nummern 1–4 markieren die Eckpunkte.</span></div>
+      <svg class="sv-grafik" viewBox="0 0 ${W} ${H}" role="img" aria-label="Interaktive Koordinatenumrandung mit markiertem Rechteck der maximalen Verwindung">
         <defs><pattern id="sv-grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" class="sv-gridlinie" fill="none"/></pattern></defs>
         <rect x="0" y="0" width="${W}" height="${H}" fill="url(#sv-grid)"/>
         <polygon points="${poly}" class="sv-kontur"/>
         ${allPoints}
         <polygon points="${X(best.x)},${Y(best.y)} ${X(best.x)},${Y(best.y+S)} ${X(best.x+L)},${Y(best.y+S)} ${X(best.x+L)},${Y(best.y)}" class="sv-max-rechteck"/>
-        ${corners.map(c=>`<circle cx="${X(c.x)}" cy="${Y(c.y)}" r="8" class="sv-eckpunkt-ring"/>`).join('')}
         ${labels}
         <text x="${W-18}" y="${H-18}" text-anchor="end" class="sv-achsentext">X [m] →</text>
         <text x="18" y="24" class="sv-achsentext">Y [m] ↑</text>
-      </svg><div class="sv-legende"><span><i class="sv-legende-kontur"></i> Äußere Koordinatenumrandung</span><span><i class="sv-legende-rechteck"></i> Rechteck mit größter Verwindung</span><span><i class="sv-legende-punkt"></i> SOFiSTiK-Stützpunkte</span></div></div>`;
+      </svg><div class="sv-legende"><span><i class="sv-legende-kontur"></i> Äußere Koordinatenumrandung</span><span><i class="sv-legende-rechteck"></i> Rechteck mit größter Verwindung</span><span><i class="sv-legende-punkt"></i> SOFiSTiK-Stützpunkte</span></div>
+      <div class="sv-eckpunkt-tabelle"><strong>Koordinaten und Verformungen der Rechteck-Eckpunkte</strong><div class="sv-tabelle-scroll"><table><thead><tr><th>Punkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th></tr></thead><tbody>${pointRows}</tbody></table></div></div></div>`;
+  }
+
+  aktiviereGrafik() {
+    const svg=this.$("sv-ergebnis").querySelector(".sv-grafik");
+    const wrap=this.$("sv-ergebnis").querySelector(".sv-grafik-wrap");
+    if(!svg || !wrap) return;
+    const initial={x:0,y:0,w:920,h:570}; let view={...initial}, drag=null;
+    const apply=()=>svg.setAttribute("viewBox",`${view.x} ${view.y} ${view.w} ${view.h}`);
+    svg.addEventListener("wheel",e=>{
+      e.preventDefault(); const r=svg.getBoundingClientRect();
+      const px=(e.clientX-r.left)/r.width, py=(e.clientY-r.top)/r.height;
+      const factor=e.deltaY<0?.85:1.18, nw=Math.max(80,Math.min(initial.w*5,view.w*factor)), nh=view.h*nw/view.w;
+      const ax=view.x+px*view.w, ay=view.y+py*view.h;
+      view={x:ax-px*nw,y:ay-py*nh,w:nw,h:nh}; apply();
+    },{passive:false});
+    svg.addEventListener("pointerdown",e=>{if(e.button!==0)return; drag={x:e.clientX,y:e.clientY,view:{...view}}; svg.setPointerCapture(e.pointerId); svg.classList.add("sv-ziehend");});
+    svg.addEventListener("pointermove",e=>{if(!drag)return; const r=svg.getBoundingClientRect(); view.x=drag.view.x-(e.clientX-drag.x)*drag.view.w/r.width; view.y=drag.view.y-(e.clientY-drag.y)*drag.view.h/r.height; apply();});
+    const stop=()=>{drag=null;svg.classList.remove("sv-ziehend");};
+    svg.addEventListener("pointerup",stop); svg.addEventListener("pointercancel",stop);
+    wrap.querySelector(".sv-zoom-reset").addEventListener("click",()=>{view={...initial};apply();});
   }
 
   async berechnen() {
@@ -258,6 +294,7 @@ class SofistikAuswertung {
         <tr><td>4</td><td>${(best.x+L).toFixed(3)}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.e.toFixed(3)}</td></tr></tbody></table>
         <p class="hinweis">t = |(${best.e.toFixed(3)} − ${best.c.toFixed(3)}) − (${best.b.toFixed(3)} − ${best.a.toFixed(3)})| mm</p>
         ${this.zeichnung(d,best,L,S)}`;
+      this.aktiviereGrafik();
       this.$("sv-dateninfo").textContent=`${d.count} gültige Punkte · ${d.points.length} Stützpunkte (unregelmäßiges Netz) · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
       this.setProgress(100,"Fertig.");
     } catch(e) {
