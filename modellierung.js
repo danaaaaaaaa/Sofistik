@@ -612,7 +612,8 @@ class ModellSeite {
   /**
    * SOFiMSHC-Eingabe: Punkte (SPT) -> Umrandungslinien (SLN) -> Strukturflächen (SAR).
    * Jede Fläche wird über ihre Randkanten beschrieben; gemeinsam genutzte Kanten eines Bauteils sind nur einmal als SLN
-   * vorhanden, die Gegenrichtung erhält in der Umrandung (SARB TYP AUS NL) ein negatives Vorzeichen.
+   * vorhanden und werden in der Umrandung (SARB TYP AUS NL) ohne Vorzeichen angegeben (Sofistik meldet bei negativen
+   * Liniennummern „Boundary curves of structural area are incorrect“).
    * @param {Array} bauteile Auswahl der Bauteile (Nummern der Linien beziehen sich auf das Gesamtmodell)
    * @returns {{spt:string[], sln:string[], sar:string[]}}
    */
@@ -639,7 +640,7 @@ class ModellSeite {
       for (const f of b.flaechen) {
         const rand = f.pn.map((a, i) => {
           const e = f.pn[(i + 1) % f.pn.length];
-          return tab.has(`${a}-${e}`) ? tab.get(`${a}-${e}`) : -tab.get(`${e}-${a}`);
+          return tab.has(`${a}-${e}`) ? tab.get(`${a}-${e}`) : tab.get(`${e}-${a}`);       // Linienrichtung bestimmt Sofistik selbst: keine Vorzeichen
         });
         // SAR-Attribute: Material (MNR, MBW), Dicke, Bezeichnung, Gruppe; Bettung (CB/CT) nur bei gebetteten Bauteilen; optional regelmäßige Vernetzung
         const gebettet = m.sofBett && /^(Bodenplatte|Sohlplatte|Fundament)/.test(b.name);
@@ -659,7 +660,7 @@ class ModellSeite {
       const s = this._sofi(bauteile);
       if (art === "punkte") return s.spt.join("\n");
       if (art === "flaechen") return [...s.sln, ...s.sar].join("\n");
-      return ["+PROG SOFIMSHC urs:1", "HEAD Modellierung", "SYST 3D", "", ...s.spt, "", ...s.sln, "", ...s.sar, "", "END"].join("\n");
+      return ["+PROG SOFIMSHC urs:1", "KOPF Modellierung", "SYST 3D", "", ...s.spt, "", ...s.sln, "", ...s.sar, "", "ENDE"].join("\n");
     }
     if (art === "flaechen") return bauteile.flatMap(b => b.flaechen.map(f => [f.nr, f.grp, z(f.t, 3), ...f.pn].join("\t"))).join("\n");
     return bauteile.flatMap(b => b.punkte.map(p => [p.nr, z(p.x, 4), z(p.y, 4), z(p.z, 4)].join("\t"))).join("\n");

@@ -94,7 +94,7 @@
             <label data-nur="mo-fmt=spt;mo-sofBett=an"><span>CT (Bettung tangential, z. B. #ks_H)</span><input type="text" id="mo-sofCT"></label>
           </div>
           <p><button type="button" id="mo-alle-punkte">Alle Punkte kopieren</button> <button type="button" id="mo-alle-flaechen">Alle Flächen kopieren</button> <button type="button" id="mo-alle-komplett" data-nur="mo-fmt=spt">Kompletter SOFiMSHC-Block</button> <span id="mo-kopiert" class="hinweis"></span></p>
-          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke und Umrandung „SARB TYP AUS NL“, negatives Vorzeichen = Linie gegen ihre Richtung); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
+          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung „SARB TYP AUS NL“ aus den Liniennummern, ohne Vorzeichen); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
           <div id="mo-tabellen"></div>
         </details>
       </div>
@@ -162,7 +162,7 @@
             <label data-nur="ra-fmt=spt;ra-sofBett=an"><span>CT (Bettung tangential, z. B. #ks_H)</span><input type="text" id="ra-sofCT"></label>
           </div>
           <p><button type="button" id="ra-alle-punkte">Alle Punkte kopieren</button> <button type="button" id="ra-alle-flaechen">Alle Flächen kopieren</button> <button type="button" id="ra-alle-komplett" data-nur="ra-fmt=spt">Kompletter SOFiMSHC-Block</button> <span id="ra-kopiert" class="hinweis"></span></p>
-          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke und Umrandung „SARB TYP AUS NL“, negatives Vorzeichen = Linie gegen ihre Richtung); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
+          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung „SARB TYP AUS NL“ aus den Liniennummern, ohne Vorzeichen); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
           <div id="ra-tabellen"></div>
         </details>
       </div>
