@@ -126,6 +126,10 @@ class Bauwerk {
   static FARBEN = { Bodenplatte: "#7f8c8d", Widerlagerwand: "#1f4e79", Kammerwand: "#2e86c1", "Flügelwand +Y": "#d35400", "Flügelwand −Y": "#c0392b",
     Sohlplatte: "#7f8c8d", "Fundament links": "#7f8c8d", "Fundament rechts": "#95a5a6", "Wand links": "#1f4e79", "Wand rechts": "#2e86c1", Decke: "#d35400" };
   static UEB_FARBE = "#f39c12";
+  /** Gruppennummer je Bauteil (frei); die Überlappungsbereiche erhalten die Nummer + 10 (z. B. 12 → 22) */
+  static GRUPPENNR = { Decke: 11, Widerlagerwand: 12, "Wand links": 12, Kammerwand: 13, "Wand rechts": 13, Bodenplatte: 14, Sohlplatte: 14,
+    "Fundament links": 14, "Fundament rechts": 15, "Flügelwand +Y": 16, "Flügelwand −Y": 17 };
+  static UEB_OFFSET = 10;
 
   /**
    * @param {Schale[]} schalen
@@ -150,19 +154,19 @@ class Bauwerk {
         if (!index.has(key)) { index.set(key, nr0 + knoten.length); knoten.push({ nr: nr0 + knoten.length, x: p[0], y: p[1], z: p[2] }); }
         return index.get(key);
       };
-      const grp = basis / 10, flaechen = [];
+      const grp = Bauwerk.GRUPPENNR[sc.name] || basis / 10, flaechen = [];
       let aFrei = 0, aUeb = 0;
       teile.forEach((tl, i) => {
         const pts = tl.poly.map(([s, v]) => T(sc.punkt(s, v))), A = Math.abs(Poly2.flaeche(tl.poly));
         const gname = tl.ueb ? `${sc.name} Überlappungsbereich` : sc.name;
-        flaechen.push({ nr: fnr0 + i, pn: Bauwerk._randpunkte(pts, eckpunkte).map(knotenNr), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + 1 : grp, t: sc.t });
+        flaechen.push({ nr: fnr0 + i, pn: Bauwerk._randpunkte(pts, eckpunkte).map(knotenNr), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + Bauwerk.UEB_OFFSET : grp, t: sc.t });
         if (tl.ueb) aUeb += A; else aFrei += A;
         koerper.push(Bauwerk._koerper(pts, Tn(sc.n), sc.t, gname, tl.ueb, sc.grund, farbe));
       });
       nPkt += knoten.length; nFl += flaechen.length;
       bauteile.push({ name: sc.name, t: sc.t, farbe, grp, punkte: knoten, flaechen, aFrei, aUeb });
       gruppen.push({ name: sc.name, nr: grp, farbe, ueb: false });
-      if (aUeb > 1e-7) gruppen.push({ name: `${sc.name} Überlappungsbereich`, nr: grp + 1, farbe: Bauwerk.UEB_FARBE, ueb: true });
+      if (aUeb > 1e-7) gruppen.push({ name: `${sc.name} Überlappungsbereich`, nr: grp + Bauwerk.UEB_OFFSET, farbe: Bauwerk.UEB_FARBE, ueb: true });
     });
     const v = bauteile.reduce((s, b) => s + (b.aFrei + b.aUeb) * b.t, 0), vUeb = bauteile.reduce((s, b) => s + b.aUeb * b.t, 0);
     return { bauteile, koerper, gruppen, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
@@ -471,6 +475,8 @@ class ModellSeite {
       const [az, el] = b.dataset.ansicht3d.split(",").map(Number); this.ansicht3d.zoom = 1; this.ansicht3d.ansicht(az, el);
     }));
     this.felder.forEach(id => document.getElementById(id).addEventListener("input", () => this.aktualisiere()));
+    this._reiter();
+    this.id("gruppen-kopieren").addEventListener("click", () => this._kopiereGruppen());
     this.id("beispiel").addEventListener("click", () => { this.lade(this.beispiel()); this.aktualisiere(); });
     this.id("alle-punkte").addEventListener("click", () => this._kopiere(null, "punkte"));
     this.id("alle-flaechen").addEventListener("click", () => this._kopiere(null, "flaechen"));
@@ -490,6 +496,35 @@ class ModellSeite {
       setzen: t => { this.lade(JSON.parse(t)); this.aktualisiere(); },
     });
     this.aktualisiere();
+  }
+
+  /** Reiter „Ansicht | Kennwerte | Sofistik-Ausgabe“ im Ergebnisbereich; beim Wechsel zur Ansicht werden die Zeichnungen neu gezeichnet. */
+  _reiter() {
+    const sek = document.getElementById("tab-" + this.sektion);
+    sek.querySelectorAll(".ergtabs button").forEach(b => b.addEventListener("click", () => {
+      sek.querySelectorAll(".ergtabs button").forEach(x => x.classList.toggle("aktiv", x === b));
+      sek.querySelectorAll(".pane").forEach(pn => pn.classList.toggle("aktiv", pn.dataset.pane === b.dataset.pane));
+      if (b.dataset.pane === "ansicht" && this.erg && !this.erg.fehler) this._zeichneAlles();
+    }));
+  }
+
+  /**
+   * Gruppendefinition für Sofistik (SOFIMSHA): feste Gruppen 0 und 1, danach die freien Gruppen und die Überlappungsgruppen
+   * der Bauteile mit ihren Nummern (dieselben wie GRP in den Strukturflächen).
+   * @returns {string} Eingabeblock
+   */
+  _gruppenText(erg) {
+    const zeile = (nr, bez) => `GRUP ${String(nr).padEnd(3)} BEZ '${bez.slice(0, 32)}'`;
+    const frei = erg.gruppen.filter(g => !g.ueb).sort((a, b) => a.nr - b.nr).map(g => zeile(g.nr, g.name));
+    const ueb = erg.gruppen.filter(g => g.ueb).sort((a, b) => a.nr - b.nr).map(g => zeile(g.nr, "Überlapp " + g.name.replace(" Überlappungsbereich", "")));
+    return ["+PROG SOFIMSHA urs:5", "KOPF Gruppendefinition", "ECHO OPT VOLL WERT JA", "SYST REST", "// Benennung der verwendeten Gruppen",
+      zeile(0, "Diverses"), zeile(1, "SLN zur Lastaufbringung"), "", ...frei, ...(ueb.length ? ["", ...ueb] : []), "", "ENDE"].join("\n");
+  }
+
+  async _kopiereGruppen() {
+    if (!this.gruppenText) return;
+    const ok = await kopiereText(this.gruppenText);
+    this.id("gruppen-kopiert").textContent = ok ? `${this.gruppenText.split("\n").length} Zeilen kopiert.` : "Kopieren nicht möglich – Browser blockiert die Zwischenablage.";
   }
 
   /** Bezeichnung für BEZ: „Überlappungsbereich“ wird zu „Überlappung“; Sofistik verarbeitet höchstens 32 Zeichen. */
@@ -529,6 +564,7 @@ class ModellSeite {
     const kenn = this.id("kennwerte"), tab = this.id("tabellen"), grp = this.id("gruppen");
     if (erg.fehler) {
       kenn.innerHTML = `<span class="fehler">${erg.fehler}</span>`; tab.innerHTML = ""; grp.innerHTML = "";
+      this.gruppenText = ""; this.id("gruppentext").textContent = erg.fehler;
       this.zeichnung.zeichne(erg, null, this.sichtbar); this.ansicht3d.setze(erg, null, this.sichtbar);
     } else {
       if (this.sel !== null && !erg.bauteile.some(b => b.punkte.some(p => p.nr === this.sel))) this.sel = null;
@@ -536,6 +572,7 @@ class ModellSeite {
       this._zeichneAlles();
       kenn.innerHTML = this._kennwerte(erg, m);
       tab.innerHTML = this._tabellen(erg);
+      this.gruppenText = this._gruppenText(erg); this.id("gruppentext").textContent = this.gruppenText;
       this._markiere();
     }
     if (this.verlauf) this.verlauf.merke();
@@ -610,6 +647,15 @@ class ModellSeite {
   }
 
   /**
+   * Modellkoordinaten (z nach oben) → Sofistik-Koordinaten (z nach unten). Es wird gedreht, nicht gespiegelt, damit das System
+   * rechtshändig bleibt: um die X-Achse (y und z kehren das Vorzeichen) oder um die Y-Achse (x und z kehren das Vorzeichen).
+   * @param {number[]} p [x, y, z], @param {string} art "x" | "y" | "aus"
+   */
+  static sofiKoord([x, y, zz], art) {
+    return art === "x" ? [x, -y, -zz] : art === "y" ? [-x, y, -zz] : [x, y, zz];
+  }
+
+  /**
    * SOFiMSHC-Eingabe: Punkte (SPT) -> Umrandungslinien (SLN) -> Strukturflächen (SAR).
    * Jede Fläche wird über ihre Randkanten beschrieben; gemeinsam genutzte Kanten eines Bauteils sind nur einmal als SLN
    * vorhanden und werden in der Umrandung (SARB TYP AUS NL) ohne Vorzeichen angegeben (Sofistik meldet bei negativen
@@ -618,7 +664,7 @@ class ModellSeite {
    * @returns {{spt:string[], sln:string[], sar:string[]}}
    */
   _sofi(bauteile) {
-    const m = this.modell(), z = v => v.toFixed(4);
+    const m = this.modell(), z = v => (Math.abs(v) < 5e-5 ? 0 : v).toFixed(4);
     const linien = new Map();                       // Bauteil -> {schluessel "a-b": Nr}, Reihenfolge der Anlage
     let fort = 0;
     const nummer = (b, k) => (m.nummer === "fort" ? ++fort : Math.floor(b.punkte[0].nr / 100) * 100 + k);
@@ -633,7 +679,7 @@ class ModellSeite {
     const spt = [], sln = [], sar = [];
     for (const b of bauteile) {
       const tab = linien.get(b);
-      b.punkte.forEach(p => spt.push(`SPT ${p.nr} ${z(p.x)} ${z(p.y)} ${z(p.z)}`));
+      b.punkte.forEach(p => spt.push(`SPT ${p.nr} ${ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(z).join(" ")}`));
       sln.push(`// ${b.name}`);
       for (const [key, nr] of tab) { const [a, e] = key.split("-"); sln.push(`SLN ${nr} ${a} ${e}`); }
       sar.push(`// ${b.name} (t = ${(+b.t.toFixed(3))} m)`);
@@ -652,6 +698,20 @@ class ModellSeite {
     return { spt, sln, sar };
   }
 
+  /** Programmkopf von SOFiMSHC: Ausgabesteuerung, räumliches System (Eigengewicht in +z, z nach unten) und Steuerwerte für die Vernetzung. */
+  _sofiKopf(m) {
+    const w = (v, std) => (m[v] || std), z = (code, kommentar) => code.padEnd(38) + "$ " + kommentar;
+    const tol = w("sofTol", "0.01"), gdiv = w("sofGdiv", "100000");
+    return ["+PROG SOFIMSHC urs:1", "KOPF Modellierung",
+      z("ECHO OPT GEOM WERT EXTR", "Ausgabesteuerung: Geometrie (Struktur)"),
+      z(`SYST ART RAUM GDIV ${gdiv} GDIR POSZ`, `räumliches System (3D); Eigengewicht in z-Richtung; Gruppendivisor = ${gdiv}`),
+      z(`STEU OPT MESH ${w("sofMesh", "1.0")}`, "Vernetzung eines Stabtragwerks; evtl. verringern, damit keine Zwischenelemente erzeugt werden"),
+      z(`STEU OPT HMIN ${w("sofHmin", "0.5")}`, "Festlegung der globalen Netzdichte [m]"),
+      z("STEU OPT DELN WERT 0", "Löschen von unbenutzten Strukturpunkten und Strukturlinien: aus"),
+      z(`STEU OPT TOLG ${tol}`, "Verschneidungsgrenze [m]; WERT NICHT NEGATIV SETZEN!!!"),
+      z(`STEU OPT TOLN ${tol}`, "Toleranz für Knoten [m]")];
+  }
+
   /** Text für die Zwischenablage: Punkte bzw. Flächen als Tabelle oder SOFiMSHC (Punkte: SPT; Flächen: SLN + SAR; komplett: Eingabeblock). */
   _text(bauteile, art) {
     const m = this.modell();
@@ -660,7 +720,7 @@ class ModellSeite {
       const s = this._sofi(bauteile);
       if (art === "punkte") return s.spt.join("\n");
       if (art === "flaechen") return [...s.sln, ...s.sar].join("\n");
-      return ["+PROG SOFIMSHC urs:1", "KOPF Modellierung", "SYST 3D", "", ...s.spt, "", ...s.sln, "", ...s.sar, "", "ENDE"].join("\n");
+      return [...this._sofiKopf(m), "", ...s.spt, "", ...s.sln, "", ...s.sar, "", "ENDE"].join("\n");
     }
     if (art === "flaechen") return bauteile.flatMap(b => b.flaechen.map(f => [f.nr, f.grp, z(f.t, 3), ...f.pn].join("\t"))).join("\n");
     return bauteile.flatMap(b => b.punkte.map(p => [p.nr, z(p.x, 4), z(p.y, 4), z(p.z, 4)].join("\t"))).join("\n");
@@ -677,7 +737,8 @@ class ModellSeite {
 /** Reiter „Widerlager“ */
 class ModellierungSeite extends ModellSeite {
   static FELDER = ["mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
-    "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl"];
+    "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl",
+    "mo-zachse", "mo-sofHmin", "mo-sofTol", "mo-sofMesh", "mo-sofGdiv"];
 
   constructor() {
     super({ p: "mo-", sektion: "modellierung", schluessel: "modellierung-slots-2", felder: ModellierungSeite.FELDER, beispiel: ModellierungSeite.BEISPIEL,
@@ -687,14 +748,16 @@ class ModellierungSeite extends ModellSeite {
   /** Parameter (Schlüssel ohne Präfix) */
   static BEISPIEL() {
     return { bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
-      fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "tab", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false };
+      fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
+      zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
 }
 
 /** Reiter „Rahmen“: Vollrahmen und Halbrahmen */
 class RahmenSeite extends ModellSeite {
   static FELDER = ["ra-art", "ra-W", "ra-H", "ra-L", "ra-tw", "ra-dD", "ra-dS", "ra-so", "ra-fh", "ra-fa", "ra-fi",
-    "ra-gamma", "ra-zref", "ra-nummer", "ra-fmt", "ra-dez", "ra-sofMnr", "ra-sofMbw", "ra-sofBett", "ra-sofCB", "ra-sofCT", "ra-sofMctl"];
+    "ra-gamma", "ra-zref", "ra-nummer", "ra-fmt", "ra-dez", "ra-sofMnr", "ra-sofMbw", "ra-sofBett", "ra-sofCB", "ra-sofCT", "ra-sofMctl",
+    "ra-zachse", "ra-sofHmin", "ra-sofTol", "ra-sofMesh", "ra-sofGdiv"];
 
   constructor() {
     super({ p: "ra-", sektion: "rahmen", schluessel: "rahmen-slots-2", felder: RahmenSeite.FELDER, beispiel: RahmenSeite.BEISPIEL,
@@ -703,6 +766,7 @@ class RahmenSeite extends ModellSeite {
 
   static BEISPIEL() {
     return { art: "voll", W: 8, H: 5, L: 12, tw: 0.8, dD: 0.9, dS: 0.9, so: 0, fh: 1.2, fa: 0.5, fi: 0.5,
-      gamma: 25, zref: "uk", nummer: "element", fmt: "tab", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false };
+      gamma: 25, zref: "uk", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
+      zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
 }

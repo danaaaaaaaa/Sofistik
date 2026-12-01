@@ -14,7 +14,11 @@
 <body>
   <header>
     <h1><a href="#modellierung" id="home" title="Zum Widerlager">Sofistik-Modellierung</a></h1>
-    <span id="bereich-titel"></span>
+    <nav class="hauptnav" id="hauptnav">
+      <a href="#modellierung" data-bereich="modellierung">Widerlager</a>
+      <a href="#rahmen" data-bereich="rahmen">Rahmen</a>
+      <a href="#aqua" data-bereich="aqua">Material (AQUA)</a>
+    </nav>
     <span class="kopf-verlauf" id="kopf-verlauf" hidden>
       <button type="button" id="kopf-undo" title="Rückgängig" aria-label="Rückgängig" disabled>↶</button>
       <button type="button" id="kopf-redo" title="Wiederherstellen" aria-label="Wiederherstellen" disabled>↷</button>
@@ -25,7 +29,6 @@
     <!-- ===== Modellierung: Widerlager ===== -->
     <section id="tab-modellierung" class="seite">
       <div class="eingabe">
-        <nav class="unternav"><a href="#modellierung" class="aktiv">Widerlager</a><a href="#rahmen">Rahmen</a><a href="#aqua">Material (AQUA)</a></nav>
         <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="mo-slots"></div></div>
         <h2>Betonwiderlager <button type="button" class="info" data-info="modWiderlager">i</button></h2>
         <p class="hinweis">Schalenmodell: Jedes Bauteil wird in seiner Mittelfläche definiert, die Dicke ergibt den Volumenkörper. Z nach oben, Y quer zur Brückenachse (Mitte = 0), X = 0 an der Vorderseite der Widerlagerwand. Alle Maße in m.</p>
@@ -69,7 +72,15 @@
         <button type="button" id="mo-beispiel">Beispiel laden</button>
       </div>
       <div class="ergebnisse">
-        <canvas id="mo-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
+        <div class="ergtabs" role="tablist">
+          <button type="button" class="aktiv" data-pane="ansicht">Ansicht</button>
+          <button type="button" data-pane="kennwerte">Kennwerte</button>
+          <button type="button" data-pane="ausgabe">Sofistik-Ausgabe</button>
+        </div>
+
+        <!-- Ansicht: 3D, Gruppen, Zeichnungen -->
+        <div class="pane aktiv" data-pane="ansicht">
+          <canvas id="mo-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
         <p class="hinweis">3D: Ziehen = drehen, Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen.
           <button type="button" data-ansicht3d="-35,25">Isometrie</button> <button type="button" data-ansicht3d="0,90">Grundriss</button>
           <button type="button" data-ansicht3d="0,0">Vorn (X–Z)</button> <button type="button" data-ansicht3d="90,0">Seite (Y–Z)</button>
@@ -79,31 +90,58 @@
         <div id="mo-gruppen" class="gruppen"></div>
         <canvas id="mo-grundriss" style="height:240px"></canvas>
         <canvas id="mo-ansicht" style="height:240px"></canvas>
-        <div id="mo-kennwerte"></div>
-        <details class="auszug">
-          <summary>Koordinatenauszug zum Kopieren (z. B. Sofistik)</summary>
-          <div class="raster">
+        </div>
+
+        <!-- Kennwerte -->
+        <div class="pane" data-pane="kennwerte">
+          <div id="mo-kennwerte"></div>
+        </div>
+
+        <!-- Sofistik-Ausgabe: Reihenfolge der Eingabeblöcke in Sofistik -->
+        <div class="pane" data-pane="ausgabe">
+          <p class="hinweis">Die Blöcke nacheinander in Sofistik einfügen und ausführen: 1 Material, 2 Gruppen, 3 Geometrie.</p>
+          <div class="schritt">
+            <h3><span class="nr-kreis">1</span> Material (AQUA)</h3>
+            <p class="hinweis">Beton, Betonstahl, Norm und Einheiten werden im Bereich <a href="#aqua">Material (AQUA)</a> eingegeben und kopiert.</p>
+          </div>
+          <div class="schritt">
+            <h3><span class="nr-kreis">2</span> Gruppendefinition (SOFIMSHA)</h3>
+            <p><button type="button" id="mo-gruppen-kopieren">Gruppendefinition kopieren</button> <span id="mo-gruppen-kopiert" class="hinweis"></span></p>
+            <pre id="mo-gruppentext" class="code"></pre>
+          </div>
+          <div class="schritt">
+            <h3><span class="nr-kreis">3</span> Geometrie (SOFIMSHC)</h3>
+            <div class="raster">
             <label><span>Format</span><select id="mo-fmt"><option value="tab">Tabelle (Tab-getrennt)</option><option value="spt">SOFiMSHC (SPT, SLN, SAR)</option></select></label>
             <label data-nur="mo-fmt=tab"><span>Dezimalzeichen</span><select id="mo-dez"><option value="komma">Komma</option><option value="punkt">Punkt</option></select></label>
             <label><span>Nummerierung</span><select id="mo-nummer"><option value="element">je Bauteil (101, 201 …)</option><option value="fort">fortlaufend ab 1</option></select></label>
             <label data-nur="mo-fmt=spt"><span>Materialnummer MNR</span><input type="text" id="mo-sofMnr" value="1"></label>
             <label data-nur="mo-fmt=spt"><span>Bewehrungsmaterial MBW (leer = weglassen)</span><input type="text" id="mo-sofMbw"></label>
+            <label data-nur="mo-fmt=spt"><span>Z-Achse in Sofistik nach unten</span><select id="mo-zachse"><option value="x">Drehung um X (y und z umkehren)</option><option value="y">Drehung um Y (x und z umkehren)</option><option value="aus">nicht umrechnen (z nach oben)</option></select></label>
+            <label data-nur="mo-fmt=spt"><span>Netzdichte HMIN [m]</span><input type="text" id="mo-sofHmin" value="0.5"></label>
+            <label data-nur="mo-fmt=spt"><span>Toleranz TOLG / TOLN [m]</span><input type="text" id="mo-sofTol" value="0.01"></label>
+            <label data-nur="mo-fmt=spt"><span>MESH</span><input type="text" id="mo-sofMesh" value="1.0"></label>
+            <label data-nur="mo-fmt=spt"><span>Gruppendivisor GDIV</span><input type="text" id="mo-sofGdiv" value="100000"></label>
             <label class="cb" data-nur="mo-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="mo-sofMctl"> Regelmäßige Vernetzung (MCTL REGM) ausgeben</label>
             <label class="cb" data-nur="mo-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="mo-sofBett"> Gebettete Bauteile (Bodenplatte): Bettung CB / CT ausgeben</label>
             <label data-nur="mo-fmt=spt;mo-sofBett=an"><span>CB (Bettung quer, z. B. #ks_V)</span><input type="text" id="mo-sofCB"></label>
             <label data-nur="mo-fmt=spt;mo-sofBett=an"><span>CT (Bettung tangential, z. B. #ks_H)</span><input type="text" id="mo-sofCT"></label>
           </div>
-          <p><button type="button" id="mo-alle-punkte">Alle Punkte kopieren</button> <button type="button" id="mo-alle-flaechen">Alle Flächen kopieren</button> <button type="button" id="mo-alle-komplett" data-nur="mo-fmt=spt">Kompletter SOFiMSHC-Block</button> <span id="mo-kopiert" class="hinweis"></span></p>
-          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung „SARB TYP AUS NL“ aus den Liniennummern, ohne Vorzeichen); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
-          <div id="mo-tabellen"></div>
-        </details>
+            <p><button type="button" id="mo-alle-komplett" data-nur="mo-fmt=spt">Kompletter SOFiMSHC-Block</button>
+              <button type="button" id="mo-alle-punkte">Nur Punkte</button> <button type="button" id="mo-alle-flaechen">Nur Flächen</button> <span id="mo-kopiert" class="hinweis"></span></p>
+            <p class="hinweis">Punkte = SPT, Flächen = SLN (Randlinien) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung aus den Liniennummern). Gruppen: frei = Bauteil, Überlappung = Bauteil + 10. Die Materialnummern müssen zum AQUA-Block passen. SPT werden in Sofistik-Koordinaten ausgegeben (z nach unten, durch Drehung um die gewählte Achse); Ansicht und Tabellen zeigen die Modellkoordinaten (z nach oben).</p>
+          </div>
+          <details class="auszug">
+            <summary>Koordinatentabellen je Bauteil (Zeile anklicken markiert den Punkt in der Ansicht)</summary>
+            <div id="mo-tabellen"></div>
+          </details>
+        </div>
       </div>
-      </section>
+    </section>
 
     <!-- ===== Modellierung: Rahmen ===== -->
     <section id="tab-rahmen" class="seite">
       <div class="eingabe">
-        <nav class="unternav"><a href="#modellierung">Widerlager</a><a href="#rahmen" class="aktiv">Rahmen</a><a href="#aqua">Material (AQUA)</a></nav>
         <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="ra-slots"></div></div>
         <h2>Rahmenbauwerk <button type="button" class="info" data-info="modRahmen">i</button></h2>
         <p class="hinweis">Schalenmodell: Mittelflächen in den Systemlinien der Wände, Sohle/Fundament und Decke, die Dicke ergibt den Volumenkörper. Querschnitt in der X–Z-Ebene (X = 0 an der linken Innenkante), Z nach oben, Y = Bauwerkslänge (0 bis L). Alle Maße in m.</p>
@@ -137,7 +175,15 @@
         <button type="button" id="ra-beispiel">Beispiel laden</button>
       </div>
       <div class="ergebnisse">
-        <canvas id="ra-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
+        <div class="ergtabs" role="tablist">
+          <button type="button" class="aktiv" data-pane="ansicht">Ansicht</button>
+          <button type="button" data-pane="kennwerte">Kennwerte</button>
+          <button type="button" data-pane="ausgabe">Sofistik-Ausgabe</button>
+        </div>
+
+        <!-- Ansicht: 3D, Gruppen, Zeichnungen -->
+        <div class="pane aktiv" data-pane="ansicht">
+          <canvas id="ra-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
         <p class="hinweis">3D: Ziehen = drehen, Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen.
           <button type="button" data-ansicht3d="-35,25">Isometrie</button> <button type="button" data-ansicht3d="0,90">Grundriss</button>
           <button type="button" data-ansicht3d="0,0">Vorn (X–Z)</button> <button type="button" data-ansicht3d="90,0">Seite (Y–Z)</button>
@@ -147,32 +193,59 @@
         <div id="ra-gruppen" class="gruppen"></div>
         <canvas id="ra-grundriss" style="height:240px"></canvas>
         <canvas id="ra-ansicht" style="height:240px"></canvas>
-        <div id="ra-kennwerte"></div>
-        <details class="auszug">
-          <summary>Koordinatenauszug zum Kopieren (z. B. Sofistik)</summary>
-          <div class="raster">
+        </div>
+
+        <!-- Kennwerte -->
+        <div class="pane" data-pane="kennwerte">
+          <div id="ra-kennwerte"></div>
+        </div>
+
+        <!-- Sofistik-Ausgabe: Reihenfolge der Eingabeblöcke in Sofistik -->
+        <div class="pane" data-pane="ausgabe">
+          <p class="hinweis">Die Blöcke nacheinander in Sofistik einfügen und ausführen: 1 Material, 2 Gruppen, 3 Geometrie.</p>
+          <div class="schritt">
+            <h3><span class="nr-kreis">1</span> Material (AQUA)</h3>
+            <p class="hinweis">Beton, Betonstahl, Norm und Einheiten werden im Bereich <a href="#aqua">Material (AQUA)</a> eingegeben und kopiert.</p>
+          </div>
+          <div class="schritt">
+            <h3><span class="nr-kreis">2</span> Gruppendefinition (SOFIMSHA)</h3>
+            <p><button type="button" id="ra-gruppen-kopieren">Gruppendefinition kopieren</button> <span id="ra-gruppen-kopiert" class="hinweis"></span></p>
+            <pre id="ra-gruppentext" class="code"></pre>
+          </div>
+          <div class="schritt">
+            <h3><span class="nr-kreis">3</span> Geometrie (SOFIMSHC)</h3>
+            <div class="raster">
             <label><span>Format</span><select id="ra-fmt"><option value="tab">Tabelle (Tab-getrennt)</option><option value="spt">SOFiMSHC (SPT, SLN, SAR)</option></select></label>
             <label data-nur="ra-fmt=tab"><span>Dezimalzeichen</span><select id="ra-dez"><option value="komma">Komma</option><option value="punkt">Punkt</option></select></label>
             <label><span>Nummerierung</span><select id="ra-nummer"><option value="element">je Bauteil (101, 201 …)</option><option value="fort">fortlaufend ab 1</option></select></label>
             <label data-nur="ra-fmt=spt"><span>Materialnummer MNR</span><input type="text" id="ra-sofMnr" value="1"></label>
             <label data-nur="ra-fmt=spt"><span>Bewehrungsmaterial MBW (leer = weglassen)</span><input type="text" id="ra-sofMbw"></label>
+            <label data-nur="ra-fmt=spt"><span>Z-Achse in Sofistik nach unten</span><select id="ra-zachse"><option value="x">Drehung um X (y und z umkehren)</option><option value="y">Drehung um Y (x und z umkehren)</option><option value="aus">nicht umrechnen (z nach oben)</option></select></label>
+            <label data-nur="ra-fmt=spt"><span>Netzdichte HMIN [m]</span><input type="text" id="ra-sofHmin" value="0.5"></label>
+            <label data-nur="ra-fmt=spt"><span>Toleranz TOLG / TOLN [m]</span><input type="text" id="ra-sofTol" value="0.01"></label>
+            <label data-nur="ra-fmt=spt"><span>MESH</span><input type="text" id="ra-sofMesh" value="1.0"></label>
+            <label data-nur="ra-fmt=spt"><span>Gruppendivisor GDIV</span><input type="text" id="ra-sofGdiv" value="100000"></label>
             <label class="cb" data-nur="ra-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="ra-sofMctl"> Regelmäßige Vernetzung (MCTL REGM) ausgeben</label>
             <label class="cb" data-nur="ra-fmt=spt" style="grid-column:1 / -1"><input type="checkbox" id="ra-sofBett"> Gebettete Bauteile (Sohlplatte, Fundamente): Bettung CB / CT ausgeben</label>
             <label data-nur="ra-fmt=spt;ra-sofBett=an"><span>CB (Bettung quer, z. B. #ks_V)</span><input type="text" id="ra-sofCB"></label>
             <label data-nur="ra-fmt=spt;ra-sofBett=an"><span>CT (Bettung tangential, z. B. #ks_H)</span><input type="text" id="ra-sofCT"></label>
           </div>
-          <p><button type="button" id="ra-alle-punkte">Alle Punkte kopieren</button> <button type="button" id="ra-alle-flaechen">Alle Flächen kopieren</button> <button type="button" id="ra-alle-komplett" data-nur="ra-fmt=spt">Kompletter SOFiMSHC-Block</button> <span id="ra-kopiert" class="hinweis"></span></p>
-          <p class="hinweis">Je Bauteil die Eckpunkte der Mittelflächen und die Flächen mit Gruppennummer (frei = Bauteil, Überlappung = Bauteil + 1), Dicke siehe Kennwerte. Tabellenformat: Flächenliste mit Nr, Gruppe, Dicke, Punkten. SOFiMSHC: Punkte = SPT; „Flächen“ = SLN (Umrandungslinien aus den Punkten) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung „SARB TYP AUS NL“ aus den Liniennummern, ohne Vorzeichen); „Kompletter Block“ = Programmkopf + SPT + SLN + SAR. Materialnummer (MNO) ist in Sofistik zu ergänzen. Zeile anklicken markiert den Punkt in den Zeichnungen.</p>
-          <div id="ra-tabellen"></div>
-        </details>
+            <p><button type="button" id="ra-alle-komplett" data-nur="ra-fmt=spt">Kompletter SOFiMSHC-Block</button>
+              <button type="button" id="ra-alle-punkte">Nur Punkte</button> <button type="button" id="ra-alle-flaechen">Nur Flächen</button> <span id="ra-kopiert" class="hinweis"></span></p>
+            <p class="hinweis">Punkte = SPT, Flächen = SLN (Randlinien) + SAR (Strukturflächen mit Gruppe, Dicke in mm und Umrandung aus den Liniennummern). Gruppen: frei = Bauteil, Überlappung = Bauteil + 10. Die Materialnummern müssen zum AQUA-Block passen. SPT werden in Sofistik-Koordinaten ausgegeben (z nach unten, durch Drehung um die gewählte Achse); Ansicht und Tabellen zeigen die Modellkoordinaten (z nach oben).</p>
+          </div>
+          <details class="auszug">
+            <summary>Koordinatentabellen je Bauteil (Zeile anklicken markiert den Punkt in der Ansicht)</summary>
+            <div id="ra-tabellen"></div>
+          </details>
+        </div>
       </div>
-      </section>
+    </section>
 
 
     <!-- ===== Material: AQUA ===== -->
     <section id="tab-aqua" class="seite">
       <div class="eingabe">
-        <nav class="unternav"><a href="#modellierung">Widerlager</a><a href="#rahmen">Rahmen</a><a href="#aqua" class="aktiv">Material (AQUA)</a></nav>
         <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="aq-slots"></div></div>
         <h2>Materialdefinition AQUA <button type="button" class="info" data-info="modAqua">i</button></h2>
         <h3>Beton</h3>
