@@ -10,7 +10,10 @@ class SofistikAuswertung {
     this.$("sv-berechnen").addEventListener("click", () => this.berechnen());
     this.$("sv-knotendaten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
     this.$("sv-elementdaten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
+    this.$("sv-ergebnis").addEventListener("change", e => { if (e.target?.id === "sv-lastfall-auswahl") this.zeigeLastfall(e.target.value); });
     this.$("sv-beispiel").addEventListener("click", () => this.ladeBeispiel());
+    this.lastfallErgebnisse = null;
+    this.lastfallParameter = null;
     const progress = document.createElement("div");
     progress.id = "sv-fortschritt";
     progress.className = "sv-fortschritt";
@@ -26,6 +29,8 @@ class SofistikAuswertung {
       this.$("sv-status").textContent = "Eingaben geleert.";
       this.$("sv-ergebnis").innerHTML = "";
       this.$("sv-dateninfo").innerHTML = "";
+      this.lastfallErgebnisse = null;
+      this.lastfallParameter = null;
     });
     this.aktualisiereZeilenanzahl();
 
@@ -39,43 +44,49 @@ class SofistikAuswertung {
   zeilenZaehlen(text, kind) {
     const lines=String(text||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const norm=x=>x.toLowerCase().replace(/[\[\]()]/g,"").replace(/ä/g,"a").replace(/ü/g,"u");
-    const headerCells=line=>{
-      const separated=/[;\t]/.test(line);
-      const raw=separated?line.split(/[;\t]+/).map(x=>x.trim()):line.trim().split(/\s+/);
-      return raw.filter(x=>!/^\[[^\]]+\]$/.test(x)).map(x=>x.replace(/\s*\[[^\]]+\]\s*/g,"").trim()).filter(Boolean);
-    };
-    let header=false,count=0;
+    const headerCells=line=>line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()).filter(x=>!/^\[[^\]]+\]$/.test(x)).map(x=>x.replace(/\s*\[[^\]]+\]\s*/g,"").trim()).filter(Boolean):line.split(/\s+/).filter(x=>!/^\[[^\]]+\]$/.test(x));
+    let header=false,count=0,loadCases=new Set();
     for(const line of lines){
-      const c=line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
-      const h=headerCells(line).map(norm),has=t=>h.some(v=>v===t||v.startsWith(t+" "));
-      const isHead=kind==="nodes" ? has("knot")&&h.some(v=>v==="x"||v.startsWith("x "))&&h.some(v=>v==="y"||v.startsWith("y "))&&h.some(v=>v.includes("uz")||v.includes("u-z")) : has("quad")&&[1,2,3,4].every(n=>has(`knot${n}`));
+      const split=line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
+      const h=headerCells(line).map(norm);
+      const isHead=kind==="nodes" ? h.includes("knot")&&h.includes("lf")&&h.includes("lf-name")&&h.includes("x")&&h.includes("y")&&h.some(v=>v==="uz"||v==="u-z") : h.includes("quad")&&[1,2,3,4].every(n=>h.includes(`knot${n}`));
       if(isHead){header=true;continue;}
-      if(!header||c.some(v=>v==="-"))continue;
-      const nums=c.map(v=>Number(v.replace(",",".")));
-      if(nums.every(Number.isFinite)&&(kind==="nodes"?c.length>=5:c.length>=5))count++;
+      if(!header||split.some(v=>v==="-"))continue;
+      if(kind==="nodes"){
+        if(split.length<7)continue;
+        const tail=split.slice(-5).map(v=>Number(v.replace(",",".")));
+        if(tail.every(Number.isFinite)){count++;loadCases.add(split[0]);}
+      } else {
+        const vals=split.map(v=>Number(v.replace(",",".")));
+        if(vals.length>=5&&vals.every(Number.isFinite))count++;
+      }
     }
-    return count;
+    return kind==="nodes"?{count,loadCases:loadCases.size}:{count,loadCases:0};
   }
 
   aktualisiereZeilenanzahl() {
     const n=this.zeilenZaehlen(this.$("sv-knotendaten").value,"nodes");
     const e=this.zeilenZaehlen(this.$("sv-elementdaten").value,"elements");
     const ni=this.$("sv-knoteninfo"),ei=this.$("sv-elementinfo");
-    ni.textContent=n?`${n.toLocaleString("de-DE")} Knotendatensätze erkannt.`:"Noch keine Knotendaten erkannt.";
-    ei.textContent=e?`${e.toLocaleString("de-DE")} QUAD-Elemente erkannt.`:"Noch keine QUAD-Elemente erkannt.";
-    ni.classList.toggle("sv-zeileninfo-ok",n>0);ei.classList.toggle("sv-zeileninfo-ok",e>0);
+    ni.textContent=n.count?`${n.count.toLocaleString("de-DE")} Knotendatensätze in ${n.loadCases} Lastfall/Lastfällen erkannt.`:"Noch keine Mehrlastfall-Knotendaten erkannt.";
+    ei.textContent=e.count?`${e.count.toLocaleString("de-DE")} QUAD-Elemente erkannt.`:"Noch keine QUAD-Elemente erkannt.";
+    ni.classList.toggle("sv-zeileninfo-ok",n.count>0);ei.classList.toggle("sv-zeileninfo-ok",e.count>0);
   }
 
   ladeBeispiel() {
-    this.$("sv-knotendaten").value = `KNOT  X [m]  Y [m]  Z [m]  u-Z [mm]
-101  0.000  0.000  5.400  0.000
-102  0.000  1.435  5.400  1.000
-103  3.000  1.435  5.400  2.000
-104  3.000  0.000  5.400  0.000`;
-    this.$("sv-elementdaten").value = `QUAD  Knot1  Knot2  Knot3  Knot4
-5001  101  104  103  102`;
+    this.$("sv-knotendaten").value = `LF LF-Name KNOT X [m] Y [m] Z [m] u-Z [mm]
+101 GZG-1 101 0.000 0.000 5.400 0.000
+101 GZG-1 102 0.000 1.435 5.400 1.000
+101 GZG-1 103 3.000 1.435 5.400 2.000
+101 GZG-1 104 3.000 0.000 5.400 0.000
+102 GZG-2 101 0.000 0.000 5.400 0.000
+102 GZG-2 102 0.000 1.435 5.400 2.000
+102 GZG-2 103 3.000 1.435 5.400 2.000
+102 GZG-2 104 3.000 0.000 0.000 0.000`;
+    this.$("sv-elementdaten").value = `QUAD Knot1 Knot2 Knot3 Knot4
+5001 101 104 103 102`;
     this.aktualisiereZeilenanzahl();
-    this.$("sv-status").textContent = "Beispieldaten geladen. Die Knotentabelle und das zugehörige QUAD4 sind konsistent verknüpft.";
+    this.$("sv-status").textContent = "Beispiel mit zwei Lastfällen geladen. Die Knotenwerte werden automatisch nach LF gruppiert.";
   }
 
   async parse() {
@@ -226,10 +237,10 @@ class SofistikAuswertung {
     return lower.concat(upper);
   }
 
-  quelleEckpunkt(source) {
-    if(source && source.nodeId !== null && source.nodeId !== undefined) return `Knoten ${source.nodeId}`;
+  quelleText(source) {
+    if(source?.nodeId!=null) return `Knoten ${source.nodeId}`;
     if(source) return `QUAD ${source.elementId}; interpoliert aus Knoten ${source.nodeIds.join(", ")}`;
-    return "Herkunft nicht verfügbar";
+    return "Herkunft unbekannt";
   }
 
   zeichnung(d,best,L,S) {
@@ -248,15 +259,15 @@ class SofistikAuswertung {
       {n:3,x:best.x+L,y:best.y,z:best.c,source:best.cornerSources?.[2]},
       {n:4,x:best.x+L,y:best.y+S,z:best.e,source:best.cornerSources?.[3]}
     ];
-    const originLines=source=>source?.nodeId!=null
+    const sourceLines=source=>source?.nodeId!=null
       ? [`Knoten ${source.nodeId}`, '']
-      : source ? [`QUAD ${source.elementId} · interpoliert`, `aus Knoten ${source.nodeIds.join(', ')}`] : ['Herkunft nicht verfügbar', ''];
+      : source ? [`QUAD ${source.elementId} · interpoliert`, `Knoten ${source.nodeIds.join(', ')}`] : ['Herkunft unbekannt', ''];
     // Eckpunkt-Informationen als außenliegende Callouts mit Führungslinie.
     // Die Karten werden außerhalb des Rechtecks angeordnet; ihre Positionen
     // werden zusätzlich innerhalb der Zeichenfläche gehalten.
     const labels=corners.map((c,i)=>{
-      const x=X(c.x), y=Y(c.y), bw=218, bh=72, gap=18;
-      const [origin1,origin2]=originLines(c.source);
+      const x=X(c.x), y=Y(c.y), bw=250, bh=82, gap=18;
+      const [sourceLine1,sourceLine2]=sourceLines(c.source);
       const right=(i===2 || i===3), below=(i===0 || i===2);
       let bx=right ? x+gap : x-gap-bw;
       let by=below ? y+gap : y-gap-bh;
@@ -269,12 +280,12 @@ class SofistikAuswertung {
         <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" class="sv-callout-box"/>
         <circle cx="${bx+13}" cy="${by+15}" r="9" class="sv-eckpunkt"/><text x="${bx+13}" y="${by+19}" text-anchor="middle" class="sv-punktnummer">${c.n}</text>
         <text x="${bx+27}" y="${by+17}" class="sv-callout-text">X ${fmt(c.x)} m · Y ${fmt(c.y)} m</text>
-        <text x="${bx+27}" y="${by+33}" class="sv-callout-text">uz ${fmt(c.z)} mm</text>
-        <text x="${bx+27}" y="${by+50}" class="sv-callout-herkunft">${origin1}</text>
-        <text x="${bx+27}" y="${by+64}" class="sv-callout-herkunft">${origin2}</text>
+        <text x="${bx+27}" y="${by+34}" class="sv-callout-text">uz ${fmt(c.z)} mm</text>
+        <text x="${bx+27}" y="${by+52}" class="sv-callout-herkunft">${sourceLine1}</text>
+        ${sourceLine2 ? `<text x="${bx+27}" y="${by+68}" class="sv-callout-herkunft">${sourceLine2}</text>` : ''}
         <circle cx="${x}" cy="${y}" r="5.5" class="sv-eckpunkt-ring"/>`;
     }).join('');
-    const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td><td>${originLines(c.source).filter(Boolean).join('; ')}</td></tr>`).join('');
+    const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td><td>${this.quelleText(c.source)}</td></tr>`).join('');
     return `<div class="sv-grafik-wrap"><div class="sv-grafik-kopf"><strong>Lage des Rechtecks mit maximaler Verwindung</strong><span>Zoomen: Mausrad / Pinch · Verschieben: Ziehen · Fenstergröße: an der Ecke ziehen</span></div>
       <div class="sv-grafik-toolbar"><button type="button" class="sv-zoom-reset">Ansicht zurücksetzen</button><span>Die Nummern 1–4 markieren die Eckpunkte.</span></div>
       <svg class="sv-grafik" viewBox="0 0 ${W} ${H}" role="img" aria-label="Interaktive Koordinatenumrandung mit markiertem Rechteck der maximalen Verwindung">
@@ -287,7 +298,7 @@ class SofistikAuswertung {
         <text x="${W-18}" y="${H-18}" text-anchor="end" class="sv-achsentext">X [m] →</text>
         <text x="18" y="24" class="sv-achsentext">Y [m] ↑</text>
       </svg><div class="sv-legende"><span><i class="sv-legende-kontur"></i> Äußere Koordinatenumrandung</span><span><i class="sv-legende-rechteck"></i> Rechteck mit größter Verwindung</span><span><i class="sv-legende-punkt"></i> SOFiSTiK-Stützpunkte</span></div>
-      <div class="sv-eckpunkt-tabelle"><strong>Koordinaten und Verformungen der Rechteck-Eckpunkte</strong><div class="sv-tabelle-scroll"><table><thead><tr><th>Punkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Herkunft</th></tr></thead><tbody>${pointRows}</tbody></table></div></div></div>`;
+      <div class="sv-eckpunkt-tabelle"><strong>Koordinaten und Verformungen der Rechteck-Eckpunkte</strong><div class="sv-tabelle-scroll"><table><thead><tr><th>Punkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Knotenherkunft</th></tr></thead><tbody>${pointRows}</tbody></table></div></div></div>`;
   }
 
   async zeichneStuetzpunkte(points) {
@@ -339,6 +350,25 @@ class SofistikAuswertung {
     wrap.querySelector(".sv-zoom-reset").addEventListener("click",()=>{view={...initial};apply();});
   }
 
+  esc(value) { const d=document.createElement("div"); d.textContent=String(value??""); return d.innerHTML; }
+
+  zeigeLastfall(loadCase) {
+    const c=this.lastfallErgebnisse?.find(x=>String(x.loadCase)===String(loadCase));
+    if(c?.best) this.renderLastfall(c);
+  }
+
+  async renderLastfall(c) {
+    if(!c?.best||!this.lastfallParameter)return;
+    const {L,S}=this.lastfallParameter,{best,points,count,elementCount,skipped,xmin,xmax,ymin,ymax,method}=c;
+    const detail=this.$("sv-lastfall-detail"); if(!detail)return;
+    detail.innerHTML=`<div class="kennwerte"><div style="font-size:1.05rem;font-weight:700">LF ${this.esc(c.loadCase)} – ${this.esc(c.name)} · größte Verwindung: ${best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</div><p>Rechteck: ${L} m × ${S} m · Startpunkt X = ${best.x.toLocaleString("de-DE")} m, Y = ${best.y.toLocaleString("de-DE")} m</p></div><table><thead><tr><th>Eckpunkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Knotenherkunft</th></tr></thead><tbody><tr><td>1</td><td>${best.x}</td><td>${best.y}</td><td>${best.a.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[0])}</td></tr><tr><td>2</td><td>${best.x}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.b.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[1])}</td></tr><tr><td>3</td><td>${(best.x+L).toFixed(3)}</td><td>${best.y}</td><td>${best.c.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[2])}</td></tr><tr><td>4</td><td>${(best.x+L).toFixed(3)}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.e.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[3])}</td></tr></tbody></table><p class="hinweis">t = |(${best.e.toFixed(3)} − ${best.c.toFixed(3)}) − (${best.b.toFixed(3)} − ${best.a.toFixed(3)})| mm · ${this.esc(method)}</p><div class="sv-grafik-ladehinweis" aria-live="polite">Grafik für diesen Lastfall wird aufgebaut …</div>`;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const grafik=document.createElement("div"); grafik.innerHTML=this.zeichnung({points},best,L,S);
+    const hint=detail.querySelector(".sv-grafik-ladehinweis"); if(hint)hint.replaceWith(grafik.firstElementChild);
+    await this.zeichneStuetzpunkte(points);
+    this.aktiviereGrafik();
+  }
+
   async berechnen() {
     if (this.busy) return;
     this.busy = true;
@@ -369,28 +399,16 @@ class SofistikAuswertung {
         worker.onerror=(event)=>reject(new Error("Der Hintergrund-Berechnungsprozess ist abgebrochen. Bitte Eingabedaten und Browserkonsole prüfen."));
         worker.postMessage({nodeText,elementText,L,S,step,unit});
       });
-      const {points,best,valid,count,xmin,xmax,ymin,ymax,elementCount,skipped,method}=result;
-      this.setProgress(96,"Berechnung abgeschlossen – Ergebnis wird angezeigt …");
-      this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${count.toLocaleString("de-DE")} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht. ${elementCount.toLocaleString("de-DE")} gültige QUAD-Elemente verwendet (${skipped} ohne vollständige Knotenzuordnung übersprungen). Verfahren: ${method}. Die Grafik wird anschließend aufgebaut.`;
-      this.$("sv-ergebnis").innerHTML=`
-        <div class="kennwerte"><div style="font-size:1.05rem;font-weight:700">Größte Verwindung: ${best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</div>
-        <p>Rechteck: ${L} m × ${S} m · Startpunkt X = ${best.x.toLocaleString("de-DE")} m, Y = ${best.y.toLocaleString("de-DE")} m</p></div>
-        <table><thead><tr><th>Eckpunkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Herkunft</th></tr></thead><tbody>
-        <tr><td>1</td><td>${best.x}</td><td>${best.y}</td><td>${best.a.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[0])}</td></tr>
-        <tr><td>2</td><td>${best.x}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.b.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[1])}</td></tr>
-        <tr><td>3</td><td>${(best.x+L).toFixed(3)}</td><td>${best.y}</td><td>${best.c.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[2])}</td></tr>
-        <tr><td>4</td><td>${(best.x+L).toFixed(3)}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.e.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[3])}</td></tr></tbody></table>
-        <p class="hinweis">t = |(${best.e.toFixed(3)} − ${best.c.toFixed(3)}) − (${best.b.toFixed(3)} − ${best.a.toFixed(3)})| mm</p>
-        <div class="sv-grafik-ladehinweis" aria-live="polite">Maximale Verwindung ist berechnet. Die grafische Darstellung wird jetzt separat aufgebaut …</div>`;
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      const d={points};
-      const grafik=document.createElement("div");
-      grafik.innerHTML=this.zeichnung(d,best,L,S);
-      const ladehinweis=this.$("sv-ergebnis").querySelector(".sv-grafik-ladehinweis");
-      if(ladehinweis) ladehinweis.replaceWith(grafik.firstElementChild);
-      await this.zeichneStuetzpunkte(points);
-      this.aktiviereGrafik();
-      this.$("sv-dateninfo").textContent=`${count.toLocaleString("de-DE")} Knoten · ${elementCount.toLocaleString("de-DE")} QUAD-Elemente · elementbezogene bilineare Auswertung · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
+      this.lastfallErgebnisse=result.cases||[];
+      this.lastfallParameter={L,S};
+      const validCases=this.lastfallErgebnisse.filter(c=>c.best);
+      const governing=this.lastfallErgebnisse.find(c=>String(c.loadCase)===String(result.governingLoadCase));
+      const rows=this.lastfallErgebnisse.map(c=>`<tr class="${c.best&&governing===c?"sv-lastfall-massgebend":""}"><td>${this.esc(c.loadCase)}</td><td>${this.esc(c.name)}</td><td>${c.best?c.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3}):"—"}</td><td>${c.best?`${c.best.x.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} / ${c.best.y.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})}`:"—"}</td><td>${c.error?this.esc(c.error):`${c.valid.toLocaleString("de-DE")} Lagen`}</td></tr>`).join("");
+      this.setProgress(96,"Lastfallübersicht wird angezeigt …");
+      this.$("sv-status").innerHTML=governing?`<span class="ok">${this.lastfallErgebnisse.length} Lastfall/Lastfälle berechnet.</span> Maßgebend: LF ${this.esc(governing.loadCase)} – ${this.esc(governing.name)} mit <strong>${governing.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</strong>.`:`<span class="fehler">Keine erfolgreichen Lastfallberechnungen.</span>`;
+      this.$("sv-ergebnis").innerHTML=`<section class="sv-lastfall-uebersicht"><h3>Lastfallvergleich</h3><div class="sv-tabelle-scroll"><table><thead><tr><th>LF</th><th>LF-Name</th><th>Größte Verwindung [mm]</th><th>Start X / Y [m]</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></section><label class="sv-lastfall-waehler"><span>Einzelergebnis anzeigen</span><select id="sv-lastfall-auswahl">${validCases.map(c=>`<option value="${this.esc(String(c.loadCase))}" ${String(c.loadCase)===String(result.governingLoadCase)?"selected":""}>LF ${this.esc(c.loadCase)} – ${this.esc(c.name)} · ${c.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</option>`).join("")}</select></label><div id="sv-lastfall-detail"></div>`;
+      if(governing) await this.renderLastfall(governing);
+      this.$("sv-dateninfo").textContent=`${this.lastfallErgebnisse.length} Lastfälle ausgewertet · ${result.elementCount.toLocaleString("de-DE")} gemeinsame QUAD-Elemente · Knotendaten pro Lastfall unabhängig zugeordnet.`;
       this.setProgress(100,"Fertig.");
     } catch(e) {
       this.$("sv-status").innerHTML=`<span class="fehler">${e.message}</span>`;

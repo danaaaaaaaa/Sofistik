@@ -290,15 +290,12 @@
           <button type="button" class="knopf aktiv" data-auswertung="verwindung">Verwindung</button>
         </div>
         <h3>SOFiSTiK-Eingabedaten</h3>
-        <p class="hinweis">Füge die Knotentabelle und die QUAD-Elementtabelle getrennt ein. Knoten-IDs müssen zwischen den Tabellen übereinstimmen. Unterstützt werden tabulator- oder leerzeichengetrennte Daten mit Kopfzeile.</p>
+        <p class="hinweis">Füge alle Lastfälle gemeinsam in die Knotentabelle ein; die App trennt die Daten anhand der LF-Spalte automatisch. Die gemeinsame QUAD-Elementtabelle kommt in das zweite Feld. Knoten-IDs müssen je Lastfall und zwischen den Tabellen übereinstimmen. Unterstützt werden tabulator- oder leerzeichengetrennte Daten mit Kopfzeile.</p>
         <div class="sv-eingaben">
           <label class="sv-datengruppe" for="sv-knotendaten">
-            <span class="sv-datentitel">1. Knotenverformungen</span>
-            <span class="sv-datenbeschreibung">Spalten: KNOT, X [m], Y [m], Z [m], u-Z [mm]</span>
-            <textarea id="sv-knotendaten" rows="7" spellcheck="false" placeholder="KNOT  X [m]  Y [m]  Z [m]  u-Z [mm]&#10;101  0.000  0.000  5.400  0.000
-102  0.000  1.435  5.400  1.000
-103  3.000  1.435  5.400  2.000
-104  3.000  0.000  5.400  0.000"></textarea>
+            <span class="sv-datentitel">1. Knotenverformungen aller Lastfälle</span>
+            <span class="sv-datenbeschreibung">Spalten: LF, LF-Name, KNOT, X [m], Y [m], Z [m], u-Z [mm]. LF-Name darf Leerzeichen enthalten.</span>
+            <textarea id="sv-knotendaten" rows="7" spellcheck="false" placeholder="LF LF-Name KNOT X [m] Y [m] Z [m] u-Z [mm]&#10;467 16 5 6.300 18.000 0.000 6.279&#10;467 16 6 6.300 0.000 0.000 1.293&#10;10943 MAX-UZ KNOT GZG_Durchbiegung+Ver 5 6.300 18.000 0.000 17.816"></textarea>
             <span id="sv-knoteninfo" class="sv-zeileninfo" aria-live="polite">Noch keine Knotendaten erkannt.</span>
           </label>
           <label class="sv-datengruppe" for="sv-elementdaten">
@@ -308,7 +305,7 @@
             <span id="sv-elementinfo" class="sv-zeileninfo" aria-live="polite">Noch keine QUAD-Elemente erkannt.</span>
           </label>
         </div>
-        <p class="sv-beispielaktionen"><button type="button" class="knopf sekundär" id="sv-beispiel">Vollständiges Beispiel laden</button><span class="hinweis">Ein einzelnes QUAD4 mit vier Knoten und passender Knotentabelle.</span></p>
+        <p class="sv-beispielaktionen"><button type="button" class="knopf sekundär" id="sv-beispiel">Vollständiges Beispiel laden</button><span class="hinweis">Beispieldaten mit zwei Lastfällen; dieselbe Elementtabelle gilt für beide.</span></p>
         <div class="raster">
           <label><span>Verschiebung uz</span><select id="sv-einheit"><option value="mm">mm</option><option value="m">m</option></select></label>
           <label><span>Rechtecklänge [m]</span><input id="sv-laenge" type="number" value="3" min="0.001" step="any"></label>
@@ -320,7 +317,7 @@
         <p class="hinweis">Koordinatenannahme: X = Brückenlängsrichtung, Y = Querrichtung. uz wird innerhalb der originalen QUAD4-Elemente mit bilinearen isoparametrischen Formfunktionen interpoliert. Die App akzeptiert keine reine Punktwolke als elementgetreue FE-Auswertung.</p>
       </div>
       <div class="ergebnisse">
-        <h2>Ergebnis Verwindung</h2>
+        <h2>Ergebnis Verwindung nach Lastfall</h2>
         <div id="sv-status" class="ergebnis">Noch keine Berechnung durchgeführt.</div>
         <div id="sv-ergebnis"></div>
         <h3>Berechnungsansatz</h3>

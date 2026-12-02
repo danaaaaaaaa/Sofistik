@@ -340,3 +340,12 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 
 /* Herkunftsangaben an den vier maßgebenden Rechteckpunkten */
 .sv-callout-herkunft { fill:#173d5f; font-size:10px; font-weight:700; paint-order:stroke; stroke:#fff; stroke-width:1.5px; stroke-linejoin:round; }
+
+.sv-lastfall-uebersicht { margin: .7rem 0 1rem; padding: .75rem; border: 1px solid #cbd5df; border-radius: 7px; background: #f7f9fb; }
+.sv-lastfall-uebersicht h3 { margin: 0 0 .55rem; }
+.sv-lastfall-uebersicht table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.sv-lastfall-uebersicht th,.sv-lastfall-uebersicht td { padding: .4rem .55rem; border: 1px solid #dce2e8; text-align: left; }
+.sv-lastfall-uebersicht thead { background: #edf2f6; }
+.sv-lastfall-massgebend { background: #e7f5eb; font-weight: 700; }
+.sv-lastfall-waehler { display: flex; flex-direction: column; gap: .35rem; max-width: 40rem; margin: .8rem 0; font-weight: 650; }
+.sv-lastfall-waehler select { padding: .5rem; border: 1px solid #8796a5; border-radius: 5px; background: #fff; color: #17212b; font: inherit; }
