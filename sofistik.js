@@ -38,36 +38,24 @@ class SofistikAuswertung {
   }
 
   aktualisiereZeilenanzahl() {
-    const text = this.$("sv-daten").value.trim();
-    if (!text) {
-      this.zeileninfo.textContent = "Noch keine passenden Daten eingefügt.";
-      this.zeileninfo.classList.remove("sv-zeileninfo-ok");
-      return;
+    const lines=this.$("sv-daten").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    if(!lines.length){this.zeileninfo.textContent="Noch keine passenden Daten eingefügt.";this.zeileninfo.classList.remove("sv-zeileninfo-ok");return;}
+    const norm=x=>x.toLowerCase().replace(/[\[\]()]/g,"").replace(/ä/g,"a").replace(/ü/g,"u");
+    let nodeHeader=false,elemHeader=false,nodes=0,elements=0;
+    for(const line of lines){
+      const c=line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
+      const h=c.map(norm),has=t=>h.some(v=>v===t||v.startsWith(t+" "));
+      if(has("knot")&&h.some(v=>v==="x"||v.startsWith("x "))&&h.some(v=>v==="y"||v.startsWith("y "))&&h.some(v=>v.includes("uz")||v.includes("u-z")||v.includes("verschiebung"))){nodeHeader=true;continue;}
+      if(has("quad")&&has("knot1")&&has("knot2")&&has("knot3")&&has("knot4")){elemHeader=true;continue;}
+      if(has("quad")&&has("knot2")&&has("knot3")&&has("knot4")&&has("knot")&&h.some(v=>v.startsWith("x"))){nodeHeader=true;elemHeader=true;continue;}
+      if(c.some(v=>v==="-"))continue;
+      const vals=c.map(v=>Number(v.replace(",",".")));
+      if(!vals.every(Number.isFinite))continue;
+      if(nodeHeader&&c.length>=5)nodes++;
+      if(elemHeader&&c.length>=5)elements++;
     }
-    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    let delimiter = "\t";
-    if (!lines[0].includes("\t")) delimiter = lines[0].includes(";") ? ";" : null;
-    const split = line => delimiter ? line.split(delimiter).map(v => v.trim()) : line.split(/\s+/);
-    const norm = v => v.toLowerCase().replace(/[\[\]()]/g, "").replace(/ä/g,"a").replace(/ü/g,"u").replace(/−/g,"-");
-    const header = split(lines[0]).map(norm);
-    const find = tests => header.findIndex(h => tests.some(t => h === t || h.startsWith(t + " ") || h.includes(t)));
-    let ix = delimiter ? find(["x"]) : -1;
-    let iy = delimiter ? find(["y"]) : -1;
-    let iz = delimiter ? find(["uz", "u-z", "u z", "verschiebung z", "wz"]) : -1;
-    let start = 0;
-    if (ix < 0 || iy < 0 || iz < 0) { ix=0; iy=1; iz=2; } else start=1;
-    let valid = 0;
-    for (let i=start; i<lines.length; i++) {
-      const cells=split(lines[i]);
-      if (cells.length > Math.max(ix,iy,iz) && [this.zahl(cells[ix]),this.zahl(cells[iy]),this.zahl(cells[iz])].every(Number.isFinite)) valid++;
-    }
-    if (valid) {
-      this.zeileninfo.textContent = `${valid.toLocaleString("de-DE")} gültige Datenzeilen erkannt (${lines.length-start} Datenzeilen insgesamt).`;
-      this.zeileninfo.classList.add("sv-zeileninfo-ok");
-    } else {
-      this.zeileninfo.textContent = "Noch keine gültigen Datenzeilen im erwarteten Format erkannt (X, Y, uz).";
-      this.zeileninfo.classList.remove("sv-zeileninfo-ok");
-    }
+    if(nodes&&elements){this.zeileninfo.textContent=`${nodes.toLocaleString("de-DE")} Knotendatensätze und ${elements.toLocaleString("de-DE")} QUAD-Datensätze erkannt.`;this.zeileninfo.classList.add("sv-zeileninfo-ok");}
+    else {this.zeileninfo.textContent="Erwartet werden SOFiSTiK-Knotendaten (KNOT, X, Y, Z, u-Z) und QUAD-Elemente (Knot1–Knot4).";this.zeileninfo.classList.remove("sv-zeileninfo-ok");}
   }
 
   async parse() {
@@ -349,9 +337,9 @@ class SofistikAuswertung {
         worker.onerror=(event)=>reject(new Error("Der Hintergrund-Berechnungsprozess ist abgebrochen. Bitte Eingabedaten und Browserkonsole prüfen."));
         worker.postMessage({text:raw,L,S,step,unit});
       });
-      const {points,best,valid,count,xmin,xmax,ymin,ymax}=result;
+      const {points,best,valid,count,xmin,xmax,ymin,ymax,elementCount,skipped,method}=result;
       this.setProgress(96,"Berechnung abgeschlossen – Ergebnis wird angezeigt …");
-      this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${count.toLocaleString("de-DE")} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht. Die Grafik wird anschließend aufgebaut.`;
+      this.$("sv-status").innerHTML=`<span class="ok">Berechnung abgeschlossen.</span> ${count.toLocaleString("de-DE")} Datenpunkte, ${valid.toLocaleString("de-DE")} Rechtecklagen untersucht. ${elementCount.toLocaleString("de-DE")} gültige QUAD-Elemente verwendet (${skipped} ohne vollständige Knotenzuordnung übersprungen). Verfahren: ${method}. Die Grafik wird anschließend aufgebaut.`;
       this.$("sv-ergebnis").innerHTML=`
         <div class="kennwerte"><div style="font-size:1.05rem;font-weight:700">Größte Verwindung: ${best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</div>
         <p>Rechteck: ${L} m × ${S} m · Startpunkt X = ${best.x.toLocaleString("de-DE")} m, Y = ${best.y.toLocaleString("de-DE")} m</p></div>
@@ -370,7 +358,7 @@ class SofistikAuswertung {
       if(ladehinweis) ladehinweis.replaceWith(grafik.firstElementChild);
       await this.zeichneStuetzpunkte(points);
       this.aktiviereGrafik();
-      this.$("sv-dateninfo").textContent=`${count.toLocaleString("de-DE")} gültige Punkte · ${points.length.toLocaleString("de-DE")} Stützpunkte (unregelmäßiges Netz) · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
+      this.$("sv-dateninfo").textContent=`${count.toLocaleString("de-DE")} Knoten · ${elementCount.toLocaleString("de-DE")} QUAD-Elemente · elementbezogene bilineare Auswertung · X: ${xmin} bis ${xmax} m · Y: ${ymin} bis ${ymax} m.`;
       this.setProgress(100,"Fertig.");
     } catch(e) {
       this.$("sv-status").innerHTML=`<span class="fehler">${e.message}</span>`;

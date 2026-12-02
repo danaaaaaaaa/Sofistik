@@ -290,8 +290,8 @@
           <button type="button" class="knopf aktiv" data-auswertung="verwindung">Verwindung</button>
         </div>
         <h3>Verformungstabelle einfügen</h3>
-        <p class="hinweis">Daten aus der SOFiSTiK-Auswertung hier einfügen. Erwartet werden drei Spalten: X [m], Y [m] und Verschiebung uz [mm] (alternativ in m, siehe Auswahl). Trennzeichen: Tabulator, Semikolon, Komma oder Leerzeichen. Eine Kopfzeile mit Spaltennamen ist zulässig.</p>
-        <label><span>Tabellendaten (X, Y, uz)</span>
+        <p class="hinweis">SOFiSTiK-Knotentabelle (KNOT, X, Y, Z, u-Z) und QUAD-Elementtabelle (QUAD, Knot1–Knot4) hier einfügen. Die Tabellen müssen dieselben Knoten-IDs enthalten. Tabulatoren oder Leerzeichen werden unterstützt; Kopfzeilen und Tabellen-Trennzeilen sind zulässig.</p>
+        <label><span>SOFiSTiK-Knoten- und QUAD-Elementtabellen</span>
           <textarea id="sv-daten" rows="14" placeholder="X [m]&#9;Y [m]&#9;uz [mm]&#10;0&#9;0&#9;0.0&#10;0&#9;1.435&#9;1.2&#10;3&#9;0&#9;0.4&#10;3&#9;1.435&#9;2.1"></textarea>
         </label>
         <div class="raster">
@@ -302,7 +302,7 @@
         </div>
         <p><button type="button" class="knopf" id="sv-berechnen">Größte Verwindung ermitteln</button>
           <button type="button" class="knopf" id="sv-leeren">Eingabe leeren</button></p>
-        <p class="hinweis">Koordinatenannahme: X = Brückenlängsrichtung, Y = Querrichtung. Die Werte müssen ein vollständiges, rechteckiges Raster bilden. Zwischen Rasterpunkten wird bilinear interpoliert.</p>
+        <p class="hinweis">Koordinatenannahme: X = Brückenlängsrichtung, Y = Querrichtung. uz wird innerhalb der originalen QUAD4-Elemente mit bilinearen isoparametrischen Formfunktionen interpoliert. Die App akzeptiert keine reine Punktwolke als elementgetreue FE-Auswertung.</p>
       </div>
       <div class="ergebnisse">
         <h2>Ergebnis Verwindung</h2>
@@ -312,7 +312,7 @@
         <div class="ergebnis">
           <p>Für jedes 3,00 m × s große Rechteck wird die Änderung der Querverformung zwischen den beiden Längsseiten berechnet:</p>
           <div class="formel">t = | (u<sub>z</sub>(x+L, y+s) − u<sub>z</sub>(x+L, y)) − (u<sub>z</sub>(x, y+s) − u<sub>z</sub>(x, y)) |</div>
-          <p class="hinweis">Die Suche erfolgt über mögliche Rechtecklagen im eingegebenen Rasterbereich. Das Suchraster steuert die Schrittweite der Rechteckpositionen. Die Auswertung ist eine numerische Auswertung der eingefügten Verformungswerte und ersetzt keine normative Prüfung.</p>
+          <p class="hinweis">Die Lage des Rechtecks wird mit der eingestellten Suchrasterweite geprüft; damit ist die gefundene ungünstigste Lage rasterabhängig. Innerhalb jedes QUAD4-Elements wird uz dagegen direkt mit den vier bilinearen isoparametrischen Formfunktionen ausgewertet. Die Auswertung ist eine numerische Auswertung der eingefügten Verformungswerte und ersetzt keine normative Prüfung.</p>
         </div>
         <details><summary>Verwendete Eingabedaten</summary><div id="sv-dateninfo"></div></details>
       </div>

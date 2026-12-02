@@ -1,22 +1,40 @@
-# Sofistik-Modellierung
+# Sofistik-Modellierung – vollständiges Paket
 
-Eigenständige Web-App (reines HTML/JS, keine Bibliotheken, GitHub Pages, PC und iPhone) zur parametrischen Modellierung von Bauwerken als Schalenmodell mit Ausgabe für SOFiMSHC.
+Eigenständige Web-App zur parametrischen Modellierung und SOFiSTiK-Auswertung.
 
-## Bereiche
-- **Widerlager** (`#modellierung`): Bodenplatte, Widerlagerwand, Kammerwand (optional bündige Rückseite), Flügelwände.
-- **Rahmen** (`#rahmen`): Vollrahmen (Sohlplatte) und Halbrahmen (Fundamente).
-- **Material (AQUA)** (`#aqua`): Eingabeblock für Sofistik AQUA (Norm, Einheiten, Beton, Betonstahl) zum Kopieren.
-- **SOFiSTiK-Auswertungen** (`#sofistik`): Reiter Verwindung zur Auswertung eingefügter uz-Werte auf einem 3,00 m × 1,435 m großen Rechteck. Erwartet ein vollständiges strukturiertes X/Y-Raster; bilineare Interpolation zwischen Rasterpunkten.
+## Enthaltene Bereiche
+- Widerlager-Modellierung
+- Rahmen-Modellierung
+- Material (AQUA)
+- SOFiSTiK-Auswertungen – Verwindung
+- Interaktive Grafik mit Eckpunktbeschriftungen, Zoom und Verschieben
+- Live-Anzeige der erkannten Eingabezeilen
+- Hintergrundberechnung über `sofistik-worker.js`
 
 ## Dateien
-| Datei | Inhalt |
-|---|---|
-| `index.html` | Seitenaufbau (Widerlager, Rahmen) |
-| `style.css` | Layout (aus dem Statik-Rechner übernommen) |
-| `app.js` | Navigation über die Adresse, `canvasVorbereiten()` |
-| `modellierung.js` | Geometrie (Schalen, Überlappungen), Zeichnung, 3D-Ansicht, SOFiMSHC-Ausgabe (SPT → SLN → SAR) |
-| `aqua.js` | AQUA-Materialblock (Berechnung ffat, Text, Eingabe, Kopieren) |\n| `sofistik.js` | Verwindungsauswertung aus SOFiSTiK-Verformungswerten |
-| `info.js` | Info-Fenster („i“) |
-| `util.js`, `slots.js`, `verlauf.js`, `trenner.js`, `sichtbar.js` | gemeinsame Hilfen (Zahlenformat, Speicherplätze, Rückgängig, Spaltentrenner, Ein-/Ausblenden von Feldern) |
+Alle zur Anwendung gehörenden Dateien sind in diesem Paket enthalten:
+- `index.html`
+- `style.css`
+- `app.js`
+- `modellierung.js`
+- `aqua.js`
+- `sofistik.js`
+- `sofistik-worker.js`
+- `info.js`
+- `util.js`
+- `slots.js`
+- `verlauf.js`
+- `trenner.js`
+- `sichtbar.js`
+- `README.md`
 
-Die Hilfsdateien sind Kopien aus dem Statik-Rechner; Änderungen dort müssen bei Bedarf hier nachgezogen werden.
+## Installation
+1. ZIP vollständig entpacken.
+2. Alle Dateien gemeinsam im selben Ordner belassen.
+3. Anwendung über einen lokalen Webserver oder Webhosting öffnen.
+4. `index.html` aufrufen.
+
+Wichtig: Der Web Worker wird aus Sicherheitsgründen in vielen Browsern nicht bei direktem Öffnen über `file://` gestartet. Deshalb bitte über `http://localhost` oder eine gehostete Website öffnen.
+
+## Verwindungsauswertung
+Eingabeformat: SOFiSTiK-Knotentabelle mit KNOT, X, Y, Z, u-Z sowie QUAD-Elementtabelle mit Elementnummer und Knot1–Knot4. Knoten-IDs müssen übereinstimmen. uz wird in den originalen QUAD4-Elementen mit bilinearen isoparametrischen Formfunktionen ausgewertet. Unvollständig zuordenbare QUADs werden übersprungen; die App bricht ab, wenn keine gültigen Elementflächen verbleiben. Die Suche der Rechtecklage bleibt rasterbasiert; die Schrittweite beeinflusst die Lagegenauigkeit und Rechenzeit. Die Auswertung bildet die exportierten Knotenwerte und QUAD4-Interpolation ab; sie ist keine unabhängige Prüfung der Modellierung oder der normativen Nachweisführung.
