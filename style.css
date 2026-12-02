@@ -327,3 +327,13 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 /* Live-Rückmeldung zur Anzahl erkannter SOFiSTiK-Datenzeilen */
 .sv-zeileninfo { margin: .35rem 0 .65rem; font-size: .82rem; color: #666; }
 .sv-zeileninfo-ok { color: #1b7f3b; font-weight: 600; }
+
+/* Getrennte, gut lesbare SOFiSTiK-Tabelleneingaben */
+.sv-eingaben { display:grid; gap:1rem; margin:.75rem 0; }
+.sv-datengruppe { display:flex; flex-direction:column; gap:.35rem; padding:.75rem; border:1px solid #aebbc8; border-left:4px solid #1f4e79; border-radius:7px; background:#f7f9fb; }
+.sv-datentitel { color:#173d5f; font-weight:700; font-size:1rem; }
+.sv-datenbeschreibung { color:#3f4b56; font-size:.85rem; }
+.sofistik-auswertung .sv-datengruppe textarea { box-sizing:border-box; width:100%; min-height:150px; padding:.7rem; border:1px solid #8796a5; border-radius:5px; background:#fff; color:#17212b; font: .9rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space:pre; tab-size:2; }
+.sofistik-auswertung #sv-elementdaten { min-height:110px; }
+.sofistik-auswertung textarea::placeholder { color:#596775; opacity:1; }
+.sv-beispielaktionen { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }

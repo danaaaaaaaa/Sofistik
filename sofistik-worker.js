@@ -5,49 +5,48 @@ const progress=(percent,message)=>postMessage({type:"progress",percent,message})
 const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
 const num=s=>{const n=Number(String(s).trim().replace(",", "."));return Number.isFinite(n)?n:NaN;};
 
-async function parse(text,unit){
-  const lines=String(text||"").split(/\r?\n/);
-  if(!lines.some(x=>x.trim())) throw Error("Bitte zuerst SOFiSTiK-Knotendaten und Elementverknüpfungen einfügen.");
-  const factor=unit==="m"?1000:1, nodes=new Map(), elements=new Map();
-  let mode="", seenNodeHeader=false, seenElementHeader=false;
+async function parse(nodeText,elementText,unit){
+  const factor=unit==="m"?1000:1,nodes=new Map(),elements=new Map();
   const norm=s=>String(s).toLowerCase().replace(/[\[\]()]/g,"").replace(/ä/g,"a").replace(/ü/g,"u").replace(/−/g,"-");
-  const nval=s=>{const n=Number(String(s).trim().replace(",","."));return Number.isFinite(n)?n:NaN;};
-  const numeric=c=>c.length>0&&c.every(v=>Number.isFinite(nval(v)));
-  for(let li=0;li<lines.length;li++){
-    const line=lines[li].trim(); if(!line)continue;
-    const cells=line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
-    const h=cells.map(norm);
-    const has=(term)=>h.some(v=>v===term||v.startsWith(term+" "));
-    if(has("knot1")&&has("knot2")&&has("knot3")&&has("knot4")&&has("quad")) {mode="elements";seenElementHeader=true;continue;}
-    if(has("knot2")&&has("knot3")&&has("knot4")&&has("knot")&&has("quad")&&h.some(v=>v.startsWith("x"))){mode="combined";seenElementHeader=true;seenNodeHeader=true;continue;}
-    if(has("knot")&&h.some(v=>v==="x"||v.startsWith("x "))&&h.some(v=>v==="y"||v.startsWith("y "))&&h.some(v=>v.includes("uz")||v.includes("u-z")||v.includes("verschiebung"))){mode="nodes";seenNodeHeader=true;continue;}
-    if(/^[-\s]+$/.test(line)||cells.some(c=>c==="-"))continue;
-    if(!numeric(cells))continue;
-    if(mode==="combined"&&cells.length>=9){
-      const eid=nval(cells[0]), n2=nval(cells[1]),n3=nval(cells[2]),n4=nval(cells[3]), nid=nval(cells[4]);
-      const x=nval(cells[5]),y=nval(cells[6]),z=nval(cells[8]);
-      if([eid,n2,n3,n4,nid,x,y,z].every(Number.isFinite)){
-        addNode(nid,x,y,z);
-        addElement(eid,[nid,n2,n3,n4]);
-      }
-    } else if(mode==="nodes"&&cells.length>=5){
-      const [id,x,y,_z,uz]=cells.slice(0,5).map(nval); if([id,x,y,uz].every(Number.isFinite))addNode(id,x,y,uz);
-    } else if(mode==="elements"&&cells.length>=5){
-      const vals=cells.slice(0,5).map(nval); if(vals.every(Number.isFinite))addElement(vals[0],vals.slice(1,5));
-    }
-    if((li+1)%500===0){progress(4+4*(li+1)/lines.length,`Lese SOFiSTiK-Knoten und QUAD-Elemente (${li+1} / ${lines.length}) …`);await pause();}
+  const value=s=>{const n=Number(String(s).trim().replace(",","."));return Number.isFinite(n)?n:NaN;};
+  const rows=text=>String(text||"").split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^[-\s]+$/.test(line));
+  const cells=line=>line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
+  const headerIndex=(h,preds)=>h.findIndex(v=>preds.some(p=>v===p||v.startsWith(p+" ")||v.includes(p)));
+  const nr=rows(nodeText); if(!nr.length)throw Error("Bitte die Knotentabelle im ersten Eingabefeld einfügen.");
+  let nh=-1,nix=-1,nx=-1,ny=-1,nz=-1,nuz=-1;
+  for(let i=0;i<nr.length;i++){
+    const h=cells(nr[i]).map(norm);
+    const id=headerIndex(h,["knot","knotnummer","knoten"]), x=headerIndex(h,["x"]), y=headerIndex(h,["y"]), z=headerIndex(h,["z"]), uz=headerIndex(h,["u-z","uz","u z","verschiebung z","wz"]);
+    if(id>=0&&x>=0&&y>=0&&uz>=0){nh=i;nix=id;nx=x;ny=y;nz=z;nuz=uz;break;}
   }
-  function addNode(id,x,y,uz){
+  if(nh<0)throw Error("Knotentabelle nicht erkannt. Erwartete Spalten: KNOT, X, Y, Z und u-Z.");
+  for(let i=nh+1;i<nr.length;i++){
+    const c=cells(nr[i]); if(c.some(v=>v==="-"))continue;
+    const id=value(c[nix]),x=value(c[nx]),y=value(c[ny]),uz=value(c[nuz]);
+    if(![id,x,y,uz].every(Number.isFinite))continue;
+    const z=nz>=0?value(c[nz]):0;
     const p={id,x,y,z:uz*factor};
     const old=nodes.get(id);
-    if(old && (Math.abs(old.x-x)>1e-7||Math.abs(old.y-y)>1e-7||Math.abs(old.z-p.z)>1e-4))throw Error(`Widersprüchliche Daten für Knoten ${id}.`);
+    if(old&&(Math.abs(old.x-x)>1e-7||Math.abs(old.y-y)>1e-7||Math.abs(old.z-p.z)>1e-4))throw Error(`Widersprüchliche Daten für Knoten ${id}.`);
     if(!old)nodes.set(id,p);
+    if((i-nh)%500===0){progress(4+6*(i-nh)/nr.length,`Lese Knotentabelle (${i-nh} / ${nr.length-nh-1}) …`);await pause();}
   }
-  function addElement(id,ids){
-    if(ids.length===4&&new Set(ids).size===4)elements.set(id,ids);
+  const er=rows(elementText);if(!er.length)throw Error("Bitte die QUAD-Elementtabelle im zweiten Eingabefeld einfügen.");
+  let eh=-1,eid=-1,ek=[];
+  for(let i=0;i<er.length;i++){
+    const h=cells(er[i]).map(norm);
+    const quad=headerIndex(h,["quad"]),ks=[1,2,3,4].map(n=>headerIndex(h,[`knot${n}`,`knoten${n}`]));
+    if(quad>=0&&ks.every(k=>k>=0)){eh=i;eid=quad;ek=ks;break;}
   }
-  if(!seenNodeHeader||nodes.size<4)throw Error("Knotentabelle nicht erkannt. Erwartet: KNOT, X, Y, Z und u-Z.");
-  if(!seenElementHeader||!elements.size)throw Error("QUAD-Elementtabelle nicht erkannt. Bitte zusätzlich die Tabelle QUAD, Knot1, Knot2, Knot3, Knot4 einfügen.");
+  if(eh<0)throw Error("QUAD-Tabelle nicht erkannt. Erwartete Spalten: QUAD, Knot1, Knot2, Knot3 und Knot4.");
+  for(let i=eh+1;i<er.length;i++){
+    const c=cells(er[i]);if(c.some(v=>v==="-"))continue;
+    const vals=[eid,...ek].map(j=>value(c[j]));if(!vals.every(Number.isFinite))continue;
+    const [id,...ids]=vals;if(new Set(ids).size===4)elements.set(id,ids);
+    if((i-eh)%500===0){progress(10+8*(i-eh)/er.length,`Lese QUAD-Elemente (${i-eh} / ${er.length-eh-1}) …`);await pause();}
+  }
+  if(nodes.size<4)throw Error("Weniger als vier gültige Knoten in der Knotentabelle erkannt.");
+  if(!elements.size)throw Error("Keine gültigen QUAD4-Elemente in der Elementtabelle erkannt.");
   const validElements=[];let skipped=0;
   for(const [id,ids] of elements){
     const verts=ids.map(n=>nodes.get(n));
@@ -55,9 +54,9 @@ async function parse(text,unit){
     if(Math.abs(polygonArea(verts))<1e-10){skipped++;continue;}
     validElements.push({id,verts});
   }
-  if(!validElements.length)throw Error("Keine QUAD-Elemente haben vier zugeordnete Knoten mit Koordinaten und uz-Werten. Prüfe, ob beide Tabellen denselben Modellstand und dieselben Knoten-IDs verwenden.");
-  const points=[...nodes.values()], xs=points.map(p=>p.x),ys=points.map(p=>p.y);
-  return {points,elements:validElements,skipped,xmin:Math.min(...xs),xmax:Math.max(...xs),ymin:Math.min(...ys),ymax:Math.max(...ys)};
+  if(!validElements.length)throw Error("Keine QUAD-Elemente haben vier zugeordnete Knoten mit Koordinaten und uz-Werten. Prüfe Modellstand und Knoten-IDs.");
+  const points=[...nodes.values()],xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+  return{points,elements:validElements,skipped,xmin:Math.min(...xs),xmax:Math.max(...xs),ymin:Math.min(...ys),ymax:Math.max(...ys)};
   function polygonArea(v){let a=0;for(let i=0;i<4;i++){const p=v[i],q=v[(i+1)%4];a+=p.x*q.y-q.x*p.y;}return a/2;}
 }
 function buildElementIndex(elements,bounds){
@@ -105,9 +104,9 @@ function starts(min,max,extent,step){
 }
 onmessage=async event=>{
   try{
-    const{text,L,S,step,unit}=event.data||{};
+    const{nodeText,elementText,L,S,step,unit}=event.data||{};
     if(!(L>0&&S>0&&step>0))throw Error("Länge, Spurweite und Suchraster müssen größer als 0 sein.");
-    const data=await parse(text,unit),{points,elements,skipped}=data;
+    const data=await parse(nodeText,elementText,unit),{points,elements,skipped}=data;
     const {xmin,xmax,ymin,ymax}=data;
     if(xmax-xmin<L||ymax-ymin<S)throw Error("Der Koordinatenbereich ist kleiner als das gewählte Rechteck.");
     progress(30,"Elementbezogenen Suchindex aufbauen …");

@@ -8,13 +8,9 @@ class SofistikAuswertung {
   constructor() {
     this.$ = id => document.getElementById(id);
     this.$("sv-berechnen").addEventListener("click", () => this.berechnen());
-    this.zeileninfo = document.createElement("p");
-    this.zeileninfo.id = "sv-zeileninfo";
-    this.zeileninfo.className = "sv-zeileninfo";
-    this.zeileninfo.setAttribute("aria-live", "polite");
-    this.zeileninfo.textContent = "Noch keine passenden Daten eingefügt.";
-    this.$("sv-daten").insertAdjacentElement("afterend", this.zeileninfo);
-    this.$("sv-daten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
+    this.$("sv-knotendaten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
+    this.$("sv-elementdaten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
+    this.$("sv-beispiel").addEventListener("click", () => this.ladeBeispiel());
     const progress = document.createElement("div");
     progress.id = "sv-fortschritt";
     progress.className = "sv-fortschritt";
@@ -24,12 +20,15 @@ class SofistikAuswertung {
     this.busy = false;
     this.$("sv-leeren").addEventListener("click", () => {
       if (this.busy) return;
-      this.$("sv-daten").value = "";
+      this.$("sv-knotendaten").value = "";
+      this.$("sv-elementdaten").value = "";
       this.aktualisiereZeilenanzahl();
-      this.$("sv-status").textContent = "Eingabe geleert.";
+      this.$("sv-status").textContent = "Eingaben geleert.";
       this.$("sv-ergebnis").innerHTML = "";
       this.$("sv-dateninfo").innerHTML = "";
     });
+    this.aktualisiereZeilenanzahl();
+
   }
 
   zahl(s) {
@@ -37,25 +36,41 @@ class SofistikAuswertung {
     return Number.isFinite(n) ? n : NaN;
   }
 
-  aktualisiereZeilenanzahl() {
-    const lines=this.$("sv-daten").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-    if(!lines.length){this.zeileninfo.textContent="Noch keine passenden Daten eingefügt.";this.zeileninfo.classList.remove("sv-zeileninfo-ok");return;}
+  zeilenZaehlen(text, kind) {
+    const lines=String(text||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const norm=x=>x.toLowerCase().replace(/[\[\]()]/g,"").replace(/ä/g,"a").replace(/ü/g,"u");
-    let nodeHeader=false,elemHeader=false,nodes=0,elements=0;
+    let header=false,count=0;
     for(const line of lines){
       const c=line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
       const h=c.map(norm),has=t=>h.some(v=>v===t||v.startsWith(t+" "));
-      if(has("knot")&&h.some(v=>v==="x"||v.startsWith("x "))&&h.some(v=>v==="y"||v.startsWith("y "))&&h.some(v=>v.includes("uz")||v.includes("u-z")||v.includes("verschiebung"))){nodeHeader=true;continue;}
-      if(has("quad")&&has("knot1")&&has("knot2")&&has("knot3")&&has("knot4")){elemHeader=true;continue;}
-      if(has("quad")&&has("knot2")&&has("knot3")&&has("knot4")&&has("knot")&&h.some(v=>v.startsWith("x"))){nodeHeader=true;elemHeader=true;continue;}
-      if(c.some(v=>v==="-"))continue;
-      const vals=c.map(v=>Number(v.replace(",",".")));
-      if(!vals.every(Number.isFinite))continue;
-      if(nodeHeader&&c.length>=5)nodes++;
-      if(elemHeader&&c.length>=5)elements++;
+      const isHead=kind==="nodes" ? has("knot")&&h.some(v=>v==="x"||v.startsWith("x "))&&h.some(v=>v==="y"||v.startsWith("y "))&&h.some(v=>v.includes("uz")||v.includes("u-z")) : has("quad")&&[1,2,3,4].every(n=>has(`knot${n}`));
+      if(isHead){header=true;continue;}
+      if(!header||c.some(v=>v==="-"))continue;
+      const nums=c.map(v=>Number(v.replace(",",".")));
+      if(nums.every(Number.isFinite)&&(kind==="nodes"?c.length>=5:c.length>=5))count++;
     }
-    if(nodes&&elements){this.zeileninfo.textContent=`${nodes.toLocaleString("de-DE")} Knotendatensätze und ${elements.toLocaleString("de-DE")} QUAD-Datensätze erkannt.`;this.zeileninfo.classList.add("sv-zeileninfo-ok");}
-    else {this.zeileninfo.textContent="Erwartet werden SOFiSTiK-Knotendaten (KNOT, X, Y, Z, u-Z) und QUAD-Elemente (Knot1–Knot4).";this.zeileninfo.classList.remove("sv-zeileninfo-ok");}
+    return count;
+  }
+
+  aktualisiereZeilenanzahl() {
+    const n=this.zeilenZaehlen(this.$("sv-knotendaten").value,"nodes");
+    const e=this.zeilenZaehlen(this.$("sv-elementdaten").value,"elements");
+    const ni=this.$("sv-knoteninfo"),ei=this.$("sv-elementinfo");
+    ni.textContent=n?`${n.toLocaleString("de-DE")} Knotendatensätze erkannt.`:"Noch keine Knotendaten erkannt.";
+    ei.textContent=e?`${e.toLocaleString("de-DE")} QUAD-Elemente erkannt.`:"Noch keine QUAD-Elemente erkannt.";
+    ni.classList.toggle("sv-zeileninfo-ok",n>0);ei.classList.toggle("sv-zeileninfo-ok",e>0);
+  }
+
+  ladeBeispiel() {
+    this.$("sv-knotendaten").value = `KNOT  X [m]  Y [m]  Z [m]  u-Z [mm]
+101  0.000  0.000  5.400  0.000
+102  0.000  1.435  5.400  1.000
+103  3.000  1.435  5.400  2.000
+104  3.000  0.000  5.400  0.000`;
+    this.$("sv-elementdaten").value = `QUAD  Knot1  Knot2  Knot3  Knot4
+5001  101  104  103  102`;
+    this.aktualisiereZeilenanzahl();
+    this.$("sv-status").textContent = "Beispieldaten geladen. Die Knotentabelle und das zugehörige QUAD4 sind konsistent verknüpft.";
   }
 
   async parse() {
@@ -319,7 +334,8 @@ class SofistikAuswertung {
 
     let worker;
     try {
-      const raw=this.$("sv-daten").value;
+      const nodeText=this.$("sv-knotendaten").value;
+      const elementText=this.$("sv-elementdaten").value;
       const L=this.zahl(this.$("sv-laenge").value);
       const S=this.zahl(this.$("sv-spur").value);
       const step=this.zahl(this.$("sv-schritt").value);
@@ -335,7 +351,7 @@ class SofistikAuswertung {
           else if(msg.type==="error") reject(new Error(msg.message || "Unbekannter Fehler im Berechnungsprozess."));
         };
         worker.onerror=(event)=>reject(new Error("Der Hintergrund-Berechnungsprozess ist abgebrochen. Bitte Eingabedaten und Browserkonsole prüfen."));
-        worker.postMessage({text:raw,L,S,step,unit});
+        worker.postMessage({nodeText,elementText,L,S,step,unit});
       });
       const {points,best,valid,count,xmin,xmax,ymin,ymax,elementCount,skipped,method}=result;
       this.setProgress(96,"Berechnung abgeschlossen – Ergebnis wird angezeigt …");
