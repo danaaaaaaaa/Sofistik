@@ -349,27 +349,3 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .sv-lastfall-massgebend { background: #e7f5eb; font-weight: 700; }
 .sv-lastfall-waehler { display: flex; flex-direction: column; gap: .35rem; max-width: 40rem; margin: .8rem 0; font-weight: 650; }
 .sv-lastfall-waehler select { padding: .5rem; border: 1px solid #8796a5; border-radius: 5px; background: #fff; color: #17212b; font: inherit; }
-
-/* Lastfall-Kombinationsregeln */
-.sv-faktoren{margin:1rem 0}.sv-kombiregeln{display:grid;gap:.35rem;margin:.5rem 0 1rem}.sv-kombiregel-kopf,.sv-kombiregel{display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(130px,.8fr) minmax(150px,1fr);gap:.5rem;align-items:center}.sv-kombiregel-kopf{font-weight:700;color:#334155;padding:.35rem .5rem}.sv-kombiregel{padding:.35rem .5rem;background:#f8fafc;border:1px solid #dbe3ec;border-radius:.35rem}.sv-kombiregel select,.sv-kombiregel input{min-width:0;width:100%;padding:.4rem}.sv-kombiregel strong{font-size:.9rem}@media(max-width:650px){.sv-kombiregel-kopf{display:none}.sv-kombiregel{grid-template-columns:1fr 1fr}.sv-kombiregel strong{grid-column:1/-1}}
-
-/* Knotenhüllwerte zur Kontrolle gegen SOFiSTiK */
-.sv-knotenhuelle { margin: .9rem 0; padding: .8rem; border: 1px solid #cbd5df; border-radius: 7px; background: #f7f9fb; }
-.sv-knotenhuelle-kopf { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; }
-.sv-knotenhuelle h3 { margin:.1rem 0 .4rem; }
-.sv-knotenhuelle details { margin-top:.55rem; }
-.sv-knotenhuelle summary { cursor:pointer; font-weight:650; }
-.sv-knotenhuelle .sv-tabelle-scroll { max-height:32rem; overflow:auto; margin-top:.5rem; }
-.sv-knotenhuelle table { border-collapse:collapse; width:100%; font-size:.84rem; }
-.sv-knotenhuelle th,.sv-knotenhuelle td { padding:.32rem .45rem; border:1px solid #dce2e8; text-align:right; white-space:nowrap; }
-.sv-knotenhuelle th:first-child,.sv-knotenhuelle td:first-child,.sv-knotenhuelle th:nth-child(5),.sv-knotenhuelle td:nth-child(5),.sv-knotenhuelle th:last-child,.sv-knotenhuelle td:last-child { text-align:left; }
-.sv-knotenhuelle thead { position:sticky; top:0; background:#edf2f6; }
-
-/* MAXIMA erkannte LF-Regeln und staendige Lastfaelle */
-.sv-lastfall-regeln { margin: .55rem 0 .85rem; }
-.sv-lastfall-regeln-details { border: 1px solid var(--rand); border-radius: 7px; padding: .45rem .6rem; background: #fff; }
-.sv-lastfall-regeln-details > summary { cursor: pointer; color: var(--blau); font-weight: 650; }
-.sv-staendig-cb { display: inline-flex; flex-direction: row; align-items: center; gap: .35rem; white-space: nowrap; }
-.sv-staendig-cb input { width: auto; }
-.sv-lastfall-regeln table { font-size: .8rem; }
-.sv-lastfall-regeln td { white-space: normal; }

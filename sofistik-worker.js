@@ -100,98 +100,11 @@ async function calcCase(group,L,S,step,progressBase,progressSpan){
   if(!best)return{loadCase:group.loadCase,name:group.name,error:"Keine vollständig von QUAD-Elementen abgedeckte Rechtecklage gefunden.",count:points.length,valid,elementCount:elements.length,skipped:group.skipped};
   return{loadCase:group.loadCase,name:group.name,points,best,valid,count:points.length,elementCount:elements.length,skipped:group.skipped,...bounds,method:"SOFiSTiK-QUAD4 bilinear isoparametrisch"};
 }
-
-function normalizeGroups(groups,cases){
-  const known=new Set(cases.map(c=>String(c.loadCase))), used=new Map(), result={};
-  for(const [rawGroup,rawIds] of Object.entries(groups||{})){
-    const group=String(rawGroup).trim();if(!/^[A-Za-z][A-Za-z0-9_-]*$/.test(group))throw Error(`Ungültiger Exklusivgruppenname: ${group}`);
-    const ids=[...new Set((rawIds||[]).map(x=>String(Number(x))))];if(!ids.length)continue;
-    for(const id of ids){if(!known.has(id))throw Error(`Lastfall ${id} in Gruppe ${group} ist in der Knotentabelle nicht vorhanden.`);if(used.has(id))throw Error(`Lastfall ${id} ist mehreren Exklusivgruppen (${used.get(id)} und ${group}) zugeordnet.`);used.set(id,group);}
-    result[group]=ids;
-  }
-  return result;
-}
-function combineSelected(cases,ids,label,loadCase){
-  const selected=new Set(ids), reference=cases[0], nodes=new Map([...reference.nodes].map(([id,p])=>[String(id),{...p,z:0}]));
-  for(const c of cases)if(selected.has(String(c.loadCase)))for(const p of c.points){const q=nodes.get(String(p.id));if(q)q.z+=p.z;}
-  const points=[...nodes.values()];
-  return{loadCase,name:label,points,nodes,elements:reference.elements.map(e=>({id:e.id,verts:e.verts.map(v=>({...nodes.get(String(v.id))}))})),skipped:reference.skipped,sourceLoadCases:[...selected]};
-}
-async function calcEnvelopes(groups,rawGroups,rawPersistent,L,S,step){
-  const failed=groups.filter(c=>c.error);if(failed.length)throw Error(`Superposition abgebrochen: ungültige/unvollständige Lastfalldaten: ${failed.map(c=>`LF ${c.loadCase}: ${c.error}`).join("; ")}`);
-  const valid=groups;
-  if(!valid.length)throw Error("Keine Lastfälle mit gültigen QUAD-Elementdaten.");
-  const ref=valid[0];
-  for(const c of valid){
-    if(c.nodes.size!==ref.nodes.size)throw Error(`Lastfall ${c.loadCase} enthält nicht denselben vollständigen Knotenbestand wie LF ${ref.loadCase}. Nur vollständige Einzellastfallfelder lassen sich superponieren.`);
-    for(const [id,p] of ref.nodes){const q=c.nodes.get(id);if(!q||Math.abs(q.x-p.x)>1e-7||Math.abs(q.y-p.y)>1e-7)throw Error(`Knotenbestand oder Koordinaten unterscheiden sich zwischen LF ${ref.loadCase} und LF ${c.loadCase} (Knoten ${id}). Keine Superposition durchgeführt.`);}
-  }
-  const exclusive=normalizeGroups(rawGroups,valid), membership=new Map();for(const [g,ids] of Object.entries(exclusive))for(const id of ids)membership.set(id,g);
-  const knownIds=new Set(valid.map(c=>String(c.loadCase)));
-  const persistent=new Set((rawPersistent||[]).map(id=>String(Number(id))));
-  for(const id of persistent)if(!knownIds.has(id))throw Error(`Als ständig markierter Lastfall ${id} ist in der Knotentabelle nicht vorhanden.`);
-  for(const [g,ids] of Object.entries(exclusive)){
-    const fixed=ids.filter(id=>persistent.has(id));
-    if(fixed.length>1)throw Error(`In der Alternativgruppe ${g} sind mehrere Lastfälle als ständig markiert (${fixed.join(", ")}). Markiere höchstens eine Alternative als ständig.`);
-  }
-  const x=ref.points.map(p=>p.x),y=ref.points.map(p=>p.y),bounds={xmin:Math.min(...x),xmax:Math.max(...x),ymin:Math.min(...y),ymax:Math.max(...y)};
-  if(bounds.xmax-bounds.xmin<L||bounds.ymax-bounds.ymin<S)throw Error("Koordinatenbereich kleiner als Rechteckmaß.");
-  const indexes=new Map(valid.map(c=>[String(c.loadCase),buildElementIndex(c.elements,bounds)]));
-  const xx=starts(bounds.xmin,bounds.xmax,L,step),yy=starts(bounds.ymin,bounds.ymax,S,step),total=xx.length*yy.length;
-  let maxPos=null,minNeg=null,validWindows=0;
-  for(let block=0;block<total;block+=75){const finish=Math.min(block+75,total);
-    for(let k=block;k<finish;k++){
-      const x0=xx[Math.floor(k/yy.length)],y0=yy[k%yy.length],contrib=[];let covered=true;
-      for(const c of valid){const idx=indexes.get(String(c.loadCase)),a=elementInterp(idx,x0,y0),b=elementInterp(idx,x0,y0+S),cc=elementInterp(idx,x0+L,y0),d=elementInterp(idx,x0+L,y0+S);if(![a,b,cc,d].every(p=>p&&Number.isFinite(p.z))){covered=false;break;}contrib.push({id:String(c.loadCase),d:(d.z-cc.z)-(b.z-a.z)});}
-      if(!covered)continue;validWindows++;
-      const choose=(positive)=>{
-        // Permanent actions are included unconditionally in every candidate.
-        const chosen=[...persistent];
-        const signedBenefit=v=>positive?v:-v;
-        for(const c of valid){const id=String(c.loadCase),v=contrib.find(q=>q.id===id).d,g=membership.get(id);
-          if(!g&&!persistent.has(id)&&signedBenefit(v)>0)chosen.push(id);
-        }
-        for(const [g,ids] of Object.entries(exclusive)){
-          const fixed=ids.find(id=>persistent.has(id));
-          if(fixed)continue; // exactly one persistent alternative fixes this group
-          let best=null;for(const id of ids){const v=contrib.find(q=>q.id===id).d;if(!best||signedBenefit(v)>signedBenefit(best.v))best={id,v};}
-          if(best&&signedBenefit(best.v)>0)chosen.push(best.id);
-        }
-        const value=contrib.filter(q=>chosen.includes(q.id)).reduce((a,q)=>a+q.d,0);return{value,chosen};
-      };
-      const pos=choose(true),neg=choose(false);
-      if(!maxPos||pos.value>maxPos.value)maxPos={...pos,x:x0,y:y0};
-      if(!minNeg||neg.value<minNeg.value)minNeg={...neg,x:x0,y:y0};
-    }
-    progress(10+70*finish/total,`Prüfe Rechtecklagen und Lastfallhüllen ${finish.toLocaleString("de-DE")} / ${total.toLocaleString("de-DE")} …`);await pause();
-  }
-  if(!validWindows)throw Error("Keine vollständig von QUAD-Elementen abgedeckte Rechtecklage gefunden.");
-  const make=(env,id,name)=>{
-    const c=combineSelected(valid,env.chosen,`${name}: ${env.chosen.map(v=>{const q=valid.find(z=>String(z.loadCase)===v);return `LF ${v} ${q.name}`;}).join(" + ")||"alle Lastfälle ausgeschlossen"}`,id);
-    const idx=buildElementIndex(c.elements,bounds),a=elementInterp(idx,env.x,env.y),b=elementInterp(idx,env.x,env.y+S),cc=elementInterp(idx,env.x+L,env.y),d=elementInterp(idx,env.x+L,env.y+S);
-    c.best={x:env.x,y:env.y,t:Math.abs(env.value),signedT:env.value,a:a.z,b:b.z,c:cc.z,e:d.z,cornerSources:[a,b,cc,d]};c.valid=validWindows;c.count=c.points.length;c.elementCount=c.elements.length;c.bounds=bounds;c.method="Exakte Lastfallhülle je Rasterlage + SOFiSTiK-QUAD4 bilinear isoparametrisch";c.skipped=c.elements.length?c.skipped:0;return c;
-  };
-  const pos=make(maxPos,"ENV+","Positive Verwindungshülle"),neg=make(minNeg,"ENV−","Negative Verwindungshülle");
-  const cases=[pos,neg],governing=pos.best.t>=neg.best.t?pos:neg;
-  // Independent node-wise envelope over the same admissible superposition rules.
-  const nodeEnvelope=[];
-  for(const [id,p0] of ref.nodes){
-    const persistentSum=[...persistent].reduce((sum,caseId)=>sum+valid.find(c=>String(c.loadCase)===caseId).nodes.get(id).z,0);
-    let min={value:persistentSum,selected:[...persistent]},max={value:persistentSum,selected:[...persistent]};
-    for(const c of valid){const caseId=String(c.loadCase),v=c.nodes.get(id).z,g=membership.get(caseId);if(!g&&!persistent.has(caseId)){if(v<0){min.value+=v;min.selected.push(caseId);}if(v>0){max.value+=v;max.selected.push(caseId);}}}
-    for(const [g,ids] of Object.entries(exclusive)){
-      const fixed=ids.find(caseId=>persistent.has(caseId));
-      if(fixed)continue;
-      let lo={value:0,id:null},hi={value:0,id:null};for(const caseId of ids){const v=valid.find(c=>String(c.loadCase)===caseId).nodes.get(id).z;if(v<lo.value)lo={value:v,id:caseId};if(v>hi.value)hi={value:v,id:caseId};}
-      if(lo.id){min.value+=lo.value;min.selected.push(lo.id);}if(hi.id){max.value+=hi.value;max.selected.push(hi.id);}
-    }
-    nodeEnvelope.push({id:String(id),x:p0.x,y:p0.y,z:p0.z,minUz:min.value,maxUz:max.value,minLoadCases:min.selected,maxLoadCases:max.selected});
-  }
-  return{cases,governingLoadCase:governing.loadCase,totalLoadCases:cases.length,sourceLoadCases:valid.map(c=>c.loadCase),elementCount:ref.elements.length,exclusiveGroups:exclusive,persistentLoadCases:[...persistent],checkedWindows:validWindows,nodeEnvelope};
-}
-
 onmessage=async event=>{try{
-  const{nodeText,elementText,L,S,step,unit,groups,persistentLoadCases}=event.data||{};if(!(L>0&&S>0&&step>0))throw Error("Länge, Spurweite und Suchraster müssen größer als 0 sein.");
-  progress(1,"Einzellastfälle und Gruppenregeln werden gelesen …");const parsed=await parse(nodeText,elementText,unit);progress(8,`${parsed.cases.length} Einzellastfälle erkannt; gemeinsame QUAD-Tabelle wird verwendet …`);
-  const data=await calcEnvelopes(parsed.cases,groups,persistentLoadCases,L,S,step);progress(98,"Maßgebende zulässige Superposition wird angezeigt …");postMessage({type:"result",data});
+  const{nodeText,elementText,L,S,step,unit}=event.data||{};if(!(L>0&&S>0&&step>0))throw Error("Länge, Spurweite und Suchraster müssen größer als 0 sein.");
+  progress(1,"Lastfälle und Eingabedaten werden erkannt …");const parsed=await parse(nodeText,elementText,unit),total=parsed.cases.length;progress(8,`${total} Lastfall/Lastfälle erkannt; QUAD-Elemente werden je Fall zugeordnet …`);
+  const cases=[];for(let i=0;i<total;i++){const base=10+85*i/total,span=85/total;cases.push(await calcCase(parsed.cases[i],L,S,step,base,span));}
+  const validCases=cases.filter(c=>c.best);if(!validCases.length)throw Error("Für keinen Lastfall wurde eine gültige, vollständig abgedeckte Rechtecklage gefunden. Details stehen in der Fallübersicht.");
+  const governing=validCases.reduce((a,b)=>b.best.t>a.best.t?b:a);
+  progress(98,"Fallübersicht wird erstellt …");postMessage({type:"result",data:{cases,governingLoadCase:governing.loadCase,totalLoadCases:cases.length,elementCount:parsed.elementCount}});
 }catch(error){postMessage({type:"error",message:error?.message||String(error)});}};
