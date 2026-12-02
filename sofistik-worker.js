@@ -71,7 +71,7 @@ async function parse(nodeText,elementText,unit){
   return{cases:parsed,elementCount:elements.size};
 }
 function buildElementIndex(elements,bounds){
-  const nx=64,ny=64,dx=Math.max(bounds.xmax-bounds.xmin,1e-12),dy=Math.max(bounds.ymax-bounds.ymin,1e-12),bins=Array.from({length:nx*ny},[]),cx=x=>Math.max(0,Math.min(nx-1,Math.floor((x-bounds.xmin)/dx*nx))),cy=y=>Math.max(0,Math.min(ny-1,Math.floor((y-bounds.ymin)/dy*ny))),indexed=[];
+  const nx=64,ny=64,dx=Math.max(bounds.xmax-bounds.xmin,1e-12),dy=Math.max(bounds.ymax-bounds.ymin,1e-12),bins=Array.from({length:nx*ny},()=>[]),cx=x=>Math.max(0,Math.min(nx-1,Math.floor((x-bounds.xmin)/dx*nx))),cy=y=>Math.max(0,Math.min(ny-1,Math.floor((y-bounds.ymin)/dy*ny))),indexed=[];
   for(const el of elements){const v=el.verts,e={id:el.id,v,minX:Math.min(...v.map(p=>p.x)),maxX:Math.max(...v.map(p=>p.x)),minY:Math.min(...v.map(p=>p.y)),maxY:Math.max(...v.map(p=>p.y))};indexed.push(e);for(let j=cy(e.minY);j<=cy(e.maxY);j++)for(let i=cx(e.minX);i<=cx(e.maxX);i++)bins[j*nx+i].push(e);}
   return{nx,ny,dx,dy,bins,cx,cy,...bounds};
 }

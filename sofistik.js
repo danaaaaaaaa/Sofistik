@@ -69,7 +69,7 @@ class SofistikAuswertung {
     const e=this.zeilenZaehlen(this.$("sv-elementdaten").value,"elements");
     const ni=this.$("sv-knoteninfo"),ei=this.$("sv-elementinfo");
     ni.textContent=n.count?`${n.count.toLocaleString("de-DE")} Knotendatensätze in ${n.loadCases} Lastfall/Lastfällen erkannt.`:"Noch keine Mehrlastfall-Knotendaten erkannt.";
-    ei.textContent=e.count?`${e.count.toLocaleString("de-DE")} QUAD-Elemente erkannt.`:"Noch keine QUAD-Elemente erkannt.";
+    ei.textContent=e.count?`${e.count.toLocaleString("de-DE")} gemeinsame QUAD-Elemente (für alle Lastfälle).`:"Noch keine QUAD-Elemente erkannt.";
     ni.classList.toggle("sv-zeileninfo-ok",n.count>0);ei.classList.toggle("sv-zeileninfo-ok",e.count>0);
   }
 
