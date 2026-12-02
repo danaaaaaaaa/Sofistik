@@ -41,3 +41,6 @@ Eingabeformat: Zwei getrennte Textfelder. Feld 1 nimmt mehrere Lastfälle im Sch
 
 
 Mehrlastfall-Eingabe: Knotendaten werden nach LF getrennt ausgewertet. Die QUAD-Elementtabelle ist gemeinsam und wird einmal eingelesen; dieselbe Elementtopologie wird je Lastfall mit dessen Knotenergebnissen verknüpft.
+
+
+Mehrlastfall-Eingabe: Knotentabelle mit LF, LF-Name, KNOT, X, Y, Z und u-Z; die QUAD-Elementtabelle wird einmal eingegeben und unverändert für alle Lastfälle verwendet.
