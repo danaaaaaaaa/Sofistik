@@ -10,10 +10,15 @@ class SofistikAuswertung {
     this.$("sv-berechnen").addEventListener("click", () => this.berechnen());
     this.$("sv-knotendaten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
     this.$("sv-elementdaten").addEventListener("input", () => this.aktualisiereZeilenanzahl());
+    this.$("sv-knotendaten").addEventListener("input", () => { this.aktualisiereGruppeninfo(); this.aktualisiereLastfallRegeln(); });
+    this.$("sv-gruppen-text").addEventListener("input", () => { this.aktualisiereGruppeninfo(); this.aktualisiereLastfallRegeln(); });
     this.$("sv-ergebnis").addEventListener("change", e => { if (e.target?.id === "sv-lastfall-auswahl") this.zeigeLastfall(e.target.value); });
+    this.$("sv-ergebnis").addEventListener("click", e => { if (e.target?.id === "sv-knotenhuelle-csv") this.exportKnotenhuelle(); });
+    this.$("sv-lastfall-regeln").addEventListener("change", e => { if (e.target?.matches("[data-staendig-lf]")) this.setzeStaendig(e.target.dataset.staendigLf, e.target.checked); });
     this.$("sv-beispiel").addEventListener("click", () => this.ladeBeispiel());
     this.lastfallErgebnisse = null;
     this.lastfallParameter = null;
+    this.staendigeLastfaelle = new Set();
     const progress = document.createElement("div");
     progress.id = "sv-fortschritt";
     progress.className = "sv-fortschritt";
@@ -25,7 +30,10 @@ class SofistikAuswertung {
       if (this.busy) return;
       this.$("sv-knotendaten").value = "";
       this.$("sv-elementdaten").value = "";
+      this.$("sv-gruppen-text").value = "";
+      this.staendigeLastfaelle.clear();
       this.aktualisiereZeilenanzahl();
+      this.aktualisiereLastfallRegeln();
       this.$("sv-status").textContent = "Eingaben geleert.";
       this.$("sv-ergebnis").innerHTML = "";
       this.$("sv-dateninfo").innerHTML = "";
@@ -33,6 +41,7 @@ class SofistikAuswertung {
       this.lastfallParameter = null;
     });
     this.aktualisiereZeilenanzahl();
+    this.aktualisiereGruppeninfo();
 
   }
 
@@ -64,6 +73,139 @@ class SofistikAuswertung {
     return kind==="nodes"?{count,loadCases:loadCases.size}:{count,loadCases:0};
   }
 
+  parseMaximaGruppen(text, knownIds=null) {
+    // Find LF declarations across the entire pasted MAXIMA block. This also
+    // supports copied text where spacing/newlines were collapsed by a UI.
+    // A pasted MAXIMA block may be flattened into one line. Terminate inline
+    // comments at the next LF declaration (or end of text), not only newline.
+    const src=String(text||"").replace(/\r/g," ").replace(/\/\/.*?(?=\blf\s|$)/gis," ");
+    const matches=[...src.matchAll(/\blf\s*(\([^)]*\)|\d+(?:\s*,\s*\d+|\s+\d+)*)/gi)];
+    const declared={};
+    const expand=spec=>{
+      const s=spec.replace(/[()]/g,"").trim();if(!s)return [];
+      if(s.includes(",")){const vals=s.split(",").map(x=>x.trim());return vals.every(x=>/^\d+(?:\.0+)?$/.test(x))?vals.map(x=>String(Number(x))):[];}
+      const vals=s.split(/\s+/).filter(Boolean);
+      if(vals.length===1&&/^\d+(?:\.0+)?$/.test(vals[0]))return[String(Number(vals[0]))];
+      if(vals.length===3&&vals.every(x=>/^\d+(?:\.0+)?$/.test(x))){
+        const[a,b,step0]=vals.map(Number);if(step0===0)return[];
+        const step=Math.abs(step0)*(b>=a?1:-1),count=Math.floor(Math.abs(b-a)/Math.abs(step))+1;
+        if(count>100000)throw new Error(`MAXIMA-LF-Bereich ${a}–${b} ist ungewöhnlich groß (mehr als 100000 Lastfälle).`);
+        const out=[];for(let v=a;step>0?v<=b:v>=b;v+=step)out.push(String(v));return out;
+      }
+      return vals.every(x=>/^\d+(?:\.0+)?$/.test(x))?vals.map(x=>String(Number(x))):[];
+    };
+    for(let i=0;i<matches.length;i++){
+      const m=matches[i],segment=src.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:src.length);
+      const typ=segment.match(/\btyp\s+(A\d+)\b/i);if(!typ)continue;
+      const group=typ[1].toUpperCase();if(!declared[group])declared[group]=new Set();
+      for(const id of expand(m[1]))declared[group].add(id);
+    }
+    const known=knownIds==null?null:new Set([...knownIds].map(x=>String(Number(x)))),groups={},missing={};
+    for(const[g,set]of Object.entries(declared)){const ids=[...set],present=known?ids.filter(id=>known.has(id)):ids,absent=known?ids.filter(id=>!known.has(id)):[];groups[g]=present;if(absent.length)missing[g]=absent.length;}
+    return{groups,declared,missing};
+  }
+
+  idsAusKnotentabelle() {
+    const text=String(this.$("sv-knotendaten").value||"");
+    const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const ids=new Set();let header=-1;
+    for(let i=0;i<lines.length;i++){
+      const h=lines[i].toLowerCase().replace(/[\[\]]/g,"").split(/[;\t]+|\s+/).filter(Boolean);
+      if(h.includes("lf")&&h.includes("knot")&&h.includes("x")&&h.includes("y")){header=i;break;}
+    }
+    if(header<0)return ids;
+    for(const line of lines.slice(header+1)){
+      if(line.includes("-"))continue;
+      const c=/[;\t]/.test(line)?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
+      if(c.length>=7&&/^\d+(?:\.0+)?$/.test(c[0]))ids.add(String(Number(c[0])));
+    }
+    return ids;
+  }
+
+  parseGruppenText() {
+    const text=this.$("sv-gruppen-text").value;
+    if(/\+\s*prog\s+maxima\b/i.test(text)||/\btyp\s+A\d+\b/i.test(text)){
+      const parsed=this.parseMaximaGruppen(text,this.idsAusKnotentabelle());
+      return parsed.groups;
+    }
+    const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const groups={};
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i];
+      if(/^[-\s]+$/.test(line))continue;
+      const c=line.split(/[;\t,]+/).map(x=>x.trim()).filter(Boolean);
+      if(c.length<2)throw new Error(`Gruppenregel Zeile ${i+1}: erwartet „LF-ID;Gruppe“ oder „Gruppe;LF-ID;LF-ID …“; alternativ MAXIMA-Text einfügen.`);
+      const numeric=x=>/^\d+(?:\.0+)?$/.test(x);
+      let group,ids;
+      if(numeric(c[0])&&!numeric(c[1])){ids=[c[0]];group=c[1];}
+      else {group=c[0];ids=c.slice(1);}
+      if(!/^[A-Za-z][A-Za-z0-9_-]*$/.test(group))throw new Error(`Ungültiger Gruppenname „${group}“ in Zeile ${i+1}. Verwende z. B. A1.`);
+      if(!ids.length||ids.some(id=>!numeric(id)))throw new Error(`Gruppenregel Zeile ${i+1}: Lastfall-IDs müssen numerisch sein.`);
+      if(!groups[group])groups[group]=[];
+      for(const id0 of ids){const id=String(Number(id0));if(groups[group].includes(id))throw new Error(`Lastfall ${id} ist in Gruppe ${group} doppelt eingetragen.`);groups[group].push(id);}
+    }
+    const used=new Map();for(const [g,ids] of Object.entries(groups))for(const id of ids){if(used.has(id))throw new Error(`Lastfall ${id} ist mehreren exklusiven Gruppen (${used.get(id)} und ${g}) zugeordnet.`);used.set(id,g);}
+    return groups;
+  }
+
+  lastfallMetadaten() {
+    const lines=String(this.$("sv-knotendaten").value||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const norm=s=>s.toLowerCase().replace(/[\[\]]/g,"").replace(/ä/g,"a").replace(/ü/g,"u");
+    let header=-1;
+    for(let i=0;i<lines.length;i++){
+      const h=lines[i].split(/[;\t]+|\s+/).filter(Boolean).map(norm);
+      if(h.includes("lf")&&h.includes("knot")&&h.includes("x")&&h.includes("y")){header=i;break;}
+    }
+    if(header<0)return [];
+    const cases=new Map();
+    for(const line of lines.slice(header+1)){
+      if(line.includes("-"))continue;
+      const c=/[;\t]/.test(line)?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
+      if(c.length<7||!/^\d+(?:\.0+)?$/.test(c[0]))continue;
+      const id=String(Number(c[0])),name=c.slice(1,-5).join(" ").trim()||`Lastfall ${id}`;
+      if(!cases.has(id))cases.set(id,name);
+    }
+    return [...cases].map(([id,name])=>({id,name}));
+  }
+
+  setzeStaendig(id,checked) {
+    id=String(id);
+    if(checked)this.staendigeLastfaelle.add(id);else this.staendigeLastfaelle.delete(id);
+    this.aktualisiereLastfallRegeln();
+  }
+
+  aktualisiereLastfallRegeln() {
+    const out=this.$("sv-lastfall-regeln");if(!out)return;
+    const cases=this.lastfallMetadaten();
+    if(!cases.length){out.innerHTML="";return;}
+    let groups={};
+    try{groups=this.parseGruppenText();}catch(_){out.innerHTML='<p class="hinweis">Lastfallübersicht erscheint, sobald der MAXIMA-Block fehlerfrei erkannt wird.</p>';return;}
+    const groupOf=new Map();for(const[g,ids]of Object.entries(groups))for(const id of ids)groupOf.set(String(id),g);
+    // Drop stored checks only when the corresponding LF disappears from the current input.
+    const present=new Set(cases.map(c=>c.id));
+    this.staendigeLastfaelle=new Set([...this.staendigeLastfaelle].filter(id=>present.has(id)));
+    const rows=cases.map(c=>`<tr><td>${this.esc(c.id)}</td><td>${this.esc(c.name)}</td><td>${this.esc(groupOf.get(c.id)||"— unabhängig")}</td><td><label class="sv-staendig-cb"><input type="checkbox" data-staendig-lf="${this.esc(c.id)}" ${this.staendigeLastfaelle.has(c.id)?"checked":""}><span>ständig</span></label></td></tr>`).join("");
+    const n=this.staendigeLastfaelle.size;
+    out.innerHTML=`<details class="sv-lastfall-regeln-details" open><summary>Erkannte Lastfälle und Kombinationsregeln (${cases.length})</summary><p class="hinweis">Angehakte Lastfälle werden in jeder Kombination mitgeführt. Nicht angehakte freie Lastfälle können entfallen oder beitragen; je Alternativgruppe wird höchstens eine nicht-ständige Alternative gewählt. Eine als ständig markierte Alternative wird fest gesetzt.</p><div class="sv-tabelle-scroll"><table><thead><tr><th>LF</th><th>Lastfallname</th><th>Gruppe / Typ</th><th>Einbeziehung</th></tr></thead><tbody>${rows}</tbody></table></div><p class="sv-zeileninfo">${n} Lastfall/Lastfälle als ständig markiert.</p></details>`;
+  }
+
+  aktualisiereGruppeninfo() {
+    const out=this.$("sv-gruppeninfo");if(!out)return;
+    try{
+      const text=this.$("sv-gruppen-text").value;
+      const isMaxima=/\+\s*prog\s+maxima\b/i.test(text)||/\btyp\s+A\d+\b/i.test(text);
+      const parsed=isMaxima?this.parseMaximaGruppen(text,this.idsAusKnotentabelle()):null;
+      const groups=parsed?parsed.groups:this.parseGruppenText(),n=Object.values(groups).reduce((a,b)=>a+b.length,0);
+      let summary=n?Object.entries(groups).filter(([,ids])=>ids.length).map(([g,ids])=>`${g}: LF ${ids.join(", LF ")}`).join(" · "):"Keine passenden exklusiven Gruppen; nicht zugeordnete Lastfälle bleiben unabhängig wählbar.";
+      if(parsed&&Object.keys(parsed.missing).length)summary+=` · Nicht in Knotentabelle: ${Object.entries(parsed.missing).map(([g,count])=>`${g} ${count}`).join(", ")} LF-Referenzen`;
+      out.textContent=summary;out.classList.toggle("sv-zeileninfo-ok",true);
+    } catch(e){out.textContent=e.message;out.classList.remove("sv-zeileninfo-ok");}
+  }
+
+  leseKombiregeln() {
+    return {groups:this.parseGruppenText(),persistentLoadCases:[...this.staendigeLastfaelle]};
+  }
+
   aktualisiereZeilenanzahl() {
     const n=this.zeilenZaehlen(this.$("sv-knotendaten").value,"nodes");
     const e=this.zeilenZaehlen(this.$("sv-elementdaten").value,"elements");
@@ -85,7 +227,11 @@ class SofistikAuswertung {
 102 GZG-2 104 3.000 0.000 0.000 0.000`;
     this.$("sv-elementdaten").value = `QUAD Knot1 Knot2 Knot3 Knot4
 5001 101 104 103 102`;
+    this.$("sv-gruppen-text").value = `A1;101;102`;
+    this.staendigeLastfaelle.clear();
+    this.aktualisiereGruppeninfo();
     this.aktualisiereZeilenanzahl();
+    this.aktualisiereLastfallRegeln();
     this.$("sv-status").textContent = "Beispiel mit zwei Lastfällen geladen. Die Knotenwerte werden automatisch nach LF gruppiert.";
   }
 
@@ -352,6 +498,24 @@ class SofistikAuswertung {
 
   esc(value) { const d=document.createElement("div"); d.textContent=String(value??""); return d.innerHTML; }
 
+  renderKnotenhuelle(rows) {
+    if(!rows.length)return "";
+    let minRow=rows[0],maxRow=rows[0];
+    for(const r of rows){if(r.minUz<minRow.minUz)minRow=r;if(r.maxUz>maxRow.maxUz)maxRow=r;}
+    const tr=rows.map(r=>`<tr><td>${this.esc(r.id)}</td><td>${r.x.toFixed(3)}</td><td>${r.y.toFixed(3)}</td><td>${r.minUz.toFixed(3)}</td><td>${this.esc(r.minLoadCases.map(id=>`LF ${id}`).join(", ")||"0")}</td><td>${r.maxUz.toFixed(3)}</td><td>${this.esc(r.maxLoadCases.map(id=>`LF ${id}`).join(", ")||"0")}</td></tr>`).join("");
+    return `<section class="sv-knotenhuelle"><div class="sv-knotenhuelle-kopf"><h3>Knotenhüllwerte u-Z – Kontrolle gegen SOFiSTiK</h3><button type="button" id="sv-knotenhuelle-csv" class="knopf">Knotenhülle als CSV exportieren</button></div><p>Über alle von den MAXIMA-Alternativgruppen zugelassenen Superpositionen: je Knoten der kleinste und größte u-Z-Wert. Maßgebende Knoten der Hülle: Min ${this.esc(minRow.id)} = ${minRow.minUz.toFixed(3)} mm; Max ${this.esc(maxRow.id)} = ${maxRow.maxUz.toFixed(3)} mm.</p><p class="hinweis"><strong>Achtung:</strong> Diese Min-/Maxwerte werden knotweise gebildet. Die Werte an verschiedenen Knoten können aus unterschiedlichen Superpositionen stammen und bilden daher nicht notwendigerweise ein gleichzeitig auftretendes Verformungsfeld. Für die Verwindung werden weiterhin vollständige zulässige Lastfallkombinationen ausgewertet.</p><details><summary>${rows.length.toLocaleString("de-DE")} Knotenwerte anzeigen</summary><div class="sv-tabelle-scroll"><table><thead><tr><th>KNOT</th><th>X [m]</th><th>Y [m]</th><th>Min u-Z [mm]</th><th>Min aus</th><th>Max u-Z [mm]</th><th>Max aus</th></tr></thead><tbody>${tr}</tbody></table></div></details></section>`;
+  }
+
+  exportKnotenhuelle() {
+    const rows=this.knotenhuelle;
+    if(!rows?.length)return;
+    const q=v=>`"${String(v??"").replaceAll('"','""')}"`;
+    const lines=[["KNOT","X [m]","Y [m]","Min u-Z [mm]","Min aus LF","Max u-Z [mm]","Max aus LF"],...rows.map(r=>[r.id,r.x,r.y,r.minUz,r.minLoadCases.join(" + "),r.maxUz,r.maxLoadCases.join(" + ")])];
+    const csv="\uFEFF"+lines.map(row=>row.map(q).join(";")).join("\r\n");
+    const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+    const a=document.createElement("a");a.href=url;a.download="knotenhuelle_min_max_uz.csv";a.click();URL.revokeObjectURL(url);
+  }
+
   zeigeLastfall(loadCase) {
     const c=this.lastfallErgebnisse?.find(x=>String(x.loadCase)===String(loadCase));
     if(c?.best) this.renderLastfall(c);
@@ -397,18 +561,20 @@ class SofistikAuswertung {
           else if(msg.type==="error") reject(new Error(msg.message || "Unbekannter Fehler im Berechnungsprozess."));
         };
         worker.onerror=(event)=>reject(new Error("Der Hintergrund-Berechnungsprozess ist abgebrochen. Bitte Eingabedaten und Browserkonsole prüfen."));
-        worker.postMessage({nodeText,elementText,L,S,step,unit});
+        const combination=this.leseKombiregeln();
+        worker.postMessage({nodeText,elementText,L,S,step,unit,...combination});
       });
       this.lastfallErgebnisse=result.cases||[];
       this.lastfallParameter={L,S};
+      this.knotenhuelle=result.nodeEnvelope||[];
       const validCases=this.lastfallErgebnisse.filter(c=>c.best);
       const governing=this.lastfallErgebnisse.find(c=>String(c.loadCase)===String(result.governingLoadCase));
-      const rows=this.lastfallErgebnisse.map(c=>`<tr class="${c.best&&governing===c?"sv-lastfall-massgebend":""}"><td>${this.esc(c.loadCase)}</td><td>${this.esc(c.name)}</td><td>${c.best?c.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3}):"—"}</td><td>${c.best?`${c.best.x.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} / ${c.best.y.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})}`:"—"}</td><td>${c.error?this.esc(c.error):`${c.valid.toLocaleString("de-DE")} Lagen`}</td></tr>`).join("");
-      this.setProgress(96,"Lastfallübersicht wird angezeigt …");
-      this.$("sv-status").innerHTML=governing?`<span class="ok">${this.lastfallErgebnisse.length} Lastfall/Lastfälle berechnet.</span> Maßgebend: LF ${this.esc(governing.loadCase)} – ${this.esc(governing.name)} mit <strong>${governing.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</strong>.`:`<span class="fehler">Keine erfolgreichen Lastfallberechnungen.</span>`;
-      this.$("sv-ergebnis").innerHTML=`<section class="sv-lastfall-uebersicht"><h3>Lastfallvergleich</h3><div class="sv-tabelle-scroll"><table><thead><tr><th>LF</th><th>LF-Name</th><th>Größte Verwindung [mm]</th><th>Start X / Y [m]</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></section><label class="sv-lastfall-waehler"><span>Einzelergebnis anzeigen</span><select id="sv-lastfall-auswahl">${validCases.map(c=>`<option value="${this.esc(String(c.loadCase))}" ${String(c.loadCase)===String(result.governingLoadCase)?"selected":""}>LF ${this.esc(c.loadCase)} – ${this.esc(c.name)} · ${c.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</option>`).join("")}</select></label><div id="sv-lastfall-detail"></div>`;
+      const rows=this.lastfallErgebnisse.map(c=>`<tr class="${c.best&&governing===c?"sv-lastfall-massgebend":""}"><td>${this.esc(c.name.startsWith("Positive")?"Positive Hülle":"Negative Hülle")}</td><td>${this.esc(c.sourceLoadCases.map(id=>`LF ${id}`).join(" + ")||"—")}</td><td>${c.best?c.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3}):"—"}</td><td>${c.best?`${c.best.x.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} / ${c.best.y.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})}`:"—"}</td><td>${c.error?this.esc(c.error):`${c.valid.toLocaleString("de-DE")} Lagen`}</td></tr>`).join("");
+      this.setProgress(96,"Superpositionshüllen werden angezeigt …");
+      this.$("sv-status").innerHTML=governing?`<span class="ok">${this.lastfallErgebnisse.length} Hüllen berechnet.</span> Maßgebende zulässige Superposition: ${this.esc(governing.name)} mit <strong>${governing.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</strong>.`:`<span class="fehler">Keine erfolgreichen Lastfallberechnungen.</span>`;
+      this.$("sv-ergebnis").innerHTML=`<section class="sv-lastfall-uebersicht"><h3>Vergleich der maßgebenden Superpositionen</h3><div class="sv-tabelle-scroll"><table><thead><tr><th>Hülle</th><th>Ausgewählte Lastfälle</th><th>Größte Verwindung [mm]</th><th>Start X / Y [m]</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></section><label class="sv-lastfall-waehler"><span>Hüllergebnis anzeigen</span><select id="sv-lastfall-auswahl">${validCases.map(c=>`<option value="${this.esc(String(c.loadCase))}" ${String(c.loadCase)===String(result.governingLoadCase)?"selected":""}>${this.esc(c.name.split(":")[0])} · ${c.best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</option>`).join("")}</select></label><div id="sv-lastfall-detail"></div>${this.renderKnotenhuelle(result.nodeEnvelope||[])}`;
       if(governing) await this.renderLastfall(governing);
-      this.$("sv-dateninfo").textContent=`${this.lastfallErgebnisse.length} Lastfälle ausgewertet · ${result.elementCount.toLocaleString("de-DE")} gemeinsame QUAD-Elemente · Knotendaten pro Lastfall unabhängig zugeordnet.`;
+      this.$("sv-dateninfo").textContent=`${this.lastfallErgebnisse.length} Verwindungshüllen ausgewertet · ${result.sourceLoadCases?.length||0} Einzellastfälle · ${result.persistentLoadCases?.length||0} ständig gesetzte Lastfälle · ${result.elementCount.toLocaleString("de-DE")} gemeinsame QUAD-Elemente · positive und negative Verwindungshülle getrennt geprüft.`;
       this.setProgress(100,"Fertig.");
     } catch(e) {
       this.$("sv-status").innerHTML=`<span class="fehler">${e.message}</span>`;

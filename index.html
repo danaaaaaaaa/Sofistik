@@ -290,7 +290,7 @@
           <button type="button" class="knopf aktiv" data-auswertung="verwindung">Verwindung</button>
         </div>
         <h3>SOFiSTiK-Eingabedaten</h3>
-        <p class="hinweis">Füge alle Lastfälle gemeinsam in die Knotentabelle ein; die App trennt die Daten anhand der LF-Spalte automatisch. Die QUAD-Elementtabelle wird einmal eingegeben und unverändert für alle Lastfälle verwendet. Knoten-IDs müssen je Lastfall zu den gemeinsamen QUAD-Elementen passen. Unterstützt werden tabulator- oder leerzeichengetrennte Daten mit Kopfzeile.</p>
+        <p class="hinweis">Füge alle Lastfälle gemeinsam in die Knotentabelle ein; die App trennt die Daten anhand der LF-Spalte automatisch. Die QUAD-Elementtabelle wird einmal eingegeben und bleibt für alle Lastfälle und Kombinationen unverändert. Die App bildet alle zulässigen Superpositionen vollständiger Einzellastfall-Felder. Exklusive Gruppen werden aus dem MAXIMA-Text abgeleitet; in der erkannten Lastfallübersicht können Fälle als ständig markiert werden und gehen dann in jede Kombination ein. Die QUAD-Tabelle bleibt gemeinsam und unverändert.</p>
         <div class="sv-eingaben">
           <label class="sv-datengruppe" for="sv-knotendaten">
             <span class="sv-datentitel">1. Knotenverformungen aller Lastfälle</span>
@@ -306,6 +306,15 @@
           </label>
         </div>
         <p class="sv-beispielaktionen"><button type="button" class="knopf sekundär" id="sv-beispiel">Vollständiges Beispiel laden</button><span class="hinweis">Beispieldaten mit zwei Lastfällen; dieselbe Elementtabelle gilt für beide.</span></p>
+        <h3>Exklusive Lastfallgruppen</h3>
+        <p class="hinweis">Füge hier den MAXIMA-Überlagerungsblock ein. Die App erkennt Einträge der Form <code>lf 30,31 typ A1</code> sowie Bereiche wie <code>lf (2000 2099 1) typ A14</code>. Wiederholte <code>typ A…</code>-Kennungen bilden jeweils eine gemeinsame Alternativgruppe. Lastfälle ohne solche Typzuordnung bleiben unabhängig und können bei der Suche beliebig enthalten sein oder entfallen. Markierte ständige Lastfälle werden stets mitgeführt. MAXIMA-Steuerzeilen, Kommentare und <code>ende</code> werden ignoriert. Es werden keine TSB-/KBW-Faktoren angesetzt; jede gewählte Knotentabelle wird mit Faktor 1 superponiert. Die Knotenfelder müssen vollständige, gleichzeitig gültige Einzellastfall-Verformungsfelder sein.</p>
+        <label class="sv-datengruppe" for="sv-gruppen-text">
+          <span class="sv-datentitel">MAXIMA-Überlagerungsblock / Alternativlastfallgruppen</span>
+          <span class="sv-datenbeschreibung">MAXIMA-Text einfügen; alternativ bleibt die Kurzsyntax <code>A1;467;468</code> möglich.</span>
+          <textarea id="sv-gruppen-text" rows="8" spellcheck="false" placeholder="+prog maxima&#10;...&#10;lf 30,31 typ A1&#10;lf (2000 2099 1) typ A14&#10;ende"></textarea>
+          <span id="sv-gruppeninfo" class="sv-zeileninfo" aria-live="polite">Keine exklusiven Gruppen angegeben.</span>
+        </label>
+        <div id="sv-lastfall-regeln" class="sv-lastfall-regeln" aria-live="polite"></div>
         <div class="raster">
           <label><span>Verschiebung uz</span><select id="sv-einheit"><option value="mm">mm</option><option value="m">m</option></select></label>
           <label><span>Rechtecklänge [m]</span><input id="sv-laenge" type="number" value="3" min="0.001" step="any"></label>
@@ -317,7 +326,7 @@
         <p class="hinweis">Koordinatenannahme: X = Brückenlängsrichtung, Y = Querrichtung. uz wird innerhalb der originalen QUAD4-Elemente mit bilinearen isoparametrischen Formfunktionen interpoliert. Die App akzeptiert keine reine Punktwolke als elementgetreue FE-Auswertung.</p>
       </div>
       <div class="ergebnisse">
-        <h2>Ergebnis Verwindung nach Lastfall</h2>
+        <h2>Ergebnis Verwindung nach Kombination</h2>
         <div id="sv-status" class="ergebnis">Noch keine Berechnung durchgeführt.</div>
         <div id="sv-ergebnis"></div>
         <h3>Berechnungsansatz</h3>
