@@ -11,11 +11,18 @@ async function parse(nodeText,elementText,unit){
   const value=s=>{const n=Number(String(s).trim().replace(",","."));return Number.isFinite(n)?n:NaN;};
   const rows=text=>String(text||"").split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^[-\s]+$/.test(line));
   const cells=line=>line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
+  // SOFiSTiK schreibt Einheiten in Tabellenköpfen als eigene Tokens (z.B. "X [m]").
+  // Die Datenzeilen enthalten diese Tokens nicht; daher Einheiten nur im Header entfernen.
+  const headerCells=line=>{
+    const separated=/[;\t]/.test(line);
+    const raw=separated?line.split(/[;\t]+/).map(x=>x.trim()):line.trim().split(/\s+/);
+    return raw.filter(x=>!/^\[[^\]]+\]$/.test(x)).map(x=>x.replace(/\s*\[[^\]]+\]\s*/g,"").trim()).filter(Boolean);
+  };
   const headerIndex=(h,preds)=>h.findIndex(v=>preds.some(p=>v===p||v.startsWith(p+" ")||v.includes(p)));
   const nr=rows(nodeText); if(!nr.length)throw Error("Bitte die Knotentabelle im ersten Eingabefeld einfügen.");
   let nh=-1,nix=-1,nx=-1,ny=-1,nz=-1,nuz=-1;
   for(let i=0;i<nr.length;i++){
-    const h=cells(nr[i]).map(norm);
+    const h=headerCells(nr[i]).map(norm);
     const id=headerIndex(h,["knot","knotnummer","knoten"]), x=headerIndex(h,["x"]), y=headerIndex(h,["y"]), z=headerIndex(h,["z"]), uz=headerIndex(h,["u-z","uz","u z","verschiebung z","wz"]);
     if(id>=0&&x>=0&&y>=0&&uz>=0){nh=i;nix=id;nx=x;ny=y;nz=z;nuz=uz;break;}
   }
@@ -34,7 +41,7 @@ async function parse(nodeText,elementText,unit){
   const er=rows(elementText);if(!er.length)throw Error("Bitte die QUAD-Elementtabelle im zweiten Eingabefeld einfügen.");
   let eh=-1,eid=-1,ek=[];
   for(let i=0;i<er.length;i++){
-    const h=cells(er[i]).map(norm);
+    const h=headerCells(er[i]).map(norm);
     const quad=headerIndex(h,["quad"]),ks=[1,2,3,4].map(n=>headerIndex(h,[`knot${n}`,`knoten${n}`]));
     if(quad>=0&&ks.every(k=>k>=0)){eh=i;eid=quad;ek=ks;break;}
   }

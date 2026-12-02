@@ -39,10 +39,15 @@ class SofistikAuswertung {
   zeilenZaehlen(text, kind) {
     const lines=String(text||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const norm=x=>x.toLowerCase().replace(/[\[\]()]/g,"").replace(/ä/g,"a").replace(/ü/g,"u");
+    const headerCells=line=>{
+      const separated=/[;\t]/.test(line);
+      const raw=separated?line.split(/[;\t]+/).map(x=>x.trim()):line.trim().split(/\s+/);
+      return raw.filter(x=>!/^\[[^\]]+\]$/.test(x)).map(x=>x.replace(/\s*\[[^\]]+\]\s*/g,"").trim()).filter(Boolean);
+    };
     let header=false,count=0;
     for(const line of lines){
       const c=line.split(/[;\t]+/).length>1?line.split(/[;\t]+/).map(x=>x.trim()):line.split(/\s+/);
-      const h=c.map(norm),has=t=>h.some(v=>v===t||v.startsWith(t+" "));
+      const h=headerCells(line).map(norm),has=t=>h.some(v=>v===t||v.startsWith(t+" "));
       const isHead=kind==="nodes" ? has("knot")&&h.some(v=>v==="x"||v.startsWith("x "))&&h.some(v=>v==="y"||v.startsWith("y "))&&h.some(v=>v.includes("uz")||v.includes("u-z")) : has("quad")&&[1,2,3,4].every(n=>has(`knot${n}`));
       if(isHead){header=true;continue;}
       if(!header||c.some(v=>v==="-"))continue;
