@@ -274,7 +274,7 @@ class SofistikAuswertung {
         ${sourceLine2 ? `<text x="${bx+27}" y="${by+68}" class="sv-callout-herkunft">${sourceLine2}</text>` : ''}
         <circle cx="${x}" cy="${y}" r="5.5" class="sv-eckpunkt-ring"/>`;
     }).join('');
-    const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td><td>${sourceText(c.source)}</td></tr>`).join('');
+    const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td><td>${this.quelleText(c.source)}</td></tr>`).join('');
     return `<div class="sv-grafik-wrap"><div class="sv-grafik-kopf"><strong>Lage des Rechtecks mit maximaler Verwindung</strong><span>Zoomen: Mausrad / Pinch · Verschieben: Ziehen · Fenstergröße: an der Ecke ziehen</span></div>
       <div class="sv-grafik-toolbar"><button type="button" class="sv-zoom-reset">Ansicht zurücksetzen</button><span>Die Nummern 1–4 markieren die Eckpunkte.</span></div>
       <svg class="sv-grafik" viewBox="0 0 ${W} ${H}" role="img" aria-label="Interaktive Koordinatenumrandung mit markiertem Rechteck der maximalen Verwindung">
