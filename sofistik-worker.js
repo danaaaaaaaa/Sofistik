@@ -91,19 +91,27 @@ function quadValue(e,x,y){
     const rx=xx-x,ry=yy-y;if(Math.hypot(rx,ry)<1e-9)break;
     const j11=Nx[0]*p1.x+Nx[1]*p2.x+Nx[2]*p3.x+Nx[3]*p4.x,j12=Ne[0]*p1.x+Ne[1]*p2.x+Ne[2]*p3.x+Ne[3]*p4.x;
     const j21=Nx[0]*p1.y+Nx[1]*p2.y+Nx[2]*p3.y+Nx[3]*p4.y,j22=Ne[0]*p1.y+Ne[1]*p2.y+Ne[2]*p3.y+Ne[3]*p4.y;
-    const det=j11*j22-j12*j21;if(Math.abs(det)<1e-14)return NaN;
+    const det=j11*j22-j12*j21;if(Math.abs(det)<1e-14)return null;
     xi-=(j22*rx-j12*ry)/det;eta-=(-j21*rx+j11*ry)/det;
   }
   const N=[(1-xi)*(1-eta),(1+xi)*(1-eta),(1+xi)*(1+eta),(1-xi)*(1+eta)].map(a=>a*.25);
   // Reject points outside the reference QUAD; small tolerance handles shared edges.
-  if(xi < -1-1e-7||xi>1+1e-7||eta < -1-1e-7||eta>1+1e-7)return NaN;
-  return N[0]*p1.z+N[1]*p2.z+N[2]*p3.z+N[3]*p4.z;
+  if(xi < -1-1e-7||xi>1+1e-7||eta < -1-1e-7||eta>1+1e-7)return null;
+  return {z:N[0]*p1.z+N[1]*p2.z+N[2]*p3.z+N[3]*p4.z,weights:N};
 }
 function elementInterp(idx,x,y){
-  const eps=1e-8;if(x<idx.xmin-eps||x>idx.xmax+eps||y<idx.ymin-eps||y>idx.ymax+eps)return NaN;
+  const eps=1e-8;if(x<idx.xmin-eps||x>idx.xmax+eps||y<idx.ymin-eps||y>idx.ymax+eps)return null;
   const candidates=idx.bins[idx.cy(y)*idx.nx+idx.cx(x)];
-  for(const e of candidates){if(x<e.minX-eps||x>e.maxX+eps||y<e.minY-eps||y>e.maxY+eps)continue;const z=quadValue(e,x,y);if(Number.isFinite(z))return z;}
-  return NaN;
+  for(const e of candidates){
+    if(x<e.minX-eps||x>e.maxX+eps||y<e.minY-eps||y>e.maxY+eps)continue;
+    // If the requested point coincides with a mesh vertex, report it as that node,
+    // not as an interpolated value from whichever adjacent element was searched first.
+    const exact=e.v.find(p=>Math.hypot(p.x-x,p.y-y)<=1e-8);
+    if(exact)return {z:exact.z,nodeId:exact.id,elementId:e.id,nodeIds:e.v.map(p=>p.id),weights:null};
+    const result=quadValue(e,x,y);
+    if(result&&Number.isFinite(result.z))return {z:result.z,nodeId:null,elementId:e.id,nodeIds:e.v.map(p=>p.id),weights:result.weights};
+  }
+  return null;
 }
 function starts(min,max,extent,step){
   const end=max-extent,a=[];for(let v=min;v<end-1e-8;v+=step)a.push(v);
@@ -124,8 +132,8 @@ onmessage=async event=>{
       const end=Math.min(block+50,total);
       for(let k=block;k<end;k++){
         const x=xx[Math.floor(k/yy.length)],y=yy[k%yy.length];
-        const a=elementInterp(index,x,y),b=elementInterp(index,x,y+S),c=elementInterp(index,x+L,y),e=elementInterp(index,x+L,y+S);
-        if([a,b,c,e].every(Number.isFinite)){const t=Math.abs((e-c)-(b-a));valid++;if(!best||t>best.t)best={x,y,t,a,b,c,e};}
+        const pa=elementInterp(index,x,y),pb=elementInterp(index,x,y+S),pc=elementInterp(index,x+L,y),pe=elementInterp(index,x+L,y+S);
+        if([pa,pb,pc,pe].every(p=>p&&Number.isFinite(p.z))){const {a,b,c,e}={a:pa.z,b:pb.z,c:pc.z,e:pe.z};const t=Math.abs((e-c)-(b-a));valid++;if(!best||t>best.t)best={x,y,t,a,b,c,e,cornerSources:[pa,pb,pc,pe]};}
         done++;
       }
       progress(35+60*done/total,`Untersuche Rechtecklagen in QUAD-Elementen (${done.toLocaleString("de-DE")} / ${total.toLocaleString("de-DE")}) …`);await pause();
