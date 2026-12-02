@@ -321,7 +321,6 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .sv-callout-linie { fill:none; stroke:#8a4b00; stroke-width:1.6; stroke-dasharray:4 3; vector-effect:non-scaling-stroke; }
 .sv-callout-box { fill:#fff; fill-opacity:.97; stroke:#b86b12; stroke-width:1.5; vector-effect:non-scaling-stroke; }
 .sv-callout-text { fill:#17212b; font-size:12px; font-weight:600; paint-order:stroke; stroke:#fff; stroke-width:2px; stroke-linejoin:round; }
-.sv-callout-herkunft { fill:#173d5f; font-size:10px; font-weight:700; paint-order:stroke; stroke:#fff; stroke-width:1.5px; stroke-linejoin:round; }
 .sv-eckpunkt { fill:#d97706; stroke:#fff; stroke-width:2; }
 .sv-punktnummer { fill:#fff; font-size:11px; font-weight:700; pointer-events:none; }
 
@@ -338,3 +337,6 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .sofistik-auswertung #sv-elementdaten { min-height:110px; }
 .sofistik-auswertung textarea::placeholder { color:#596775; opacity:1; }
 .sv-beispielaktionen { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }
+
+/* Herkunftsangaben an den vier maßgebenden Rechteckpunkten */
+.sv-callout-herkunft { fill:#173d5f; font-size:10px; font-weight:700; paint-order:stroke; stroke:#fff; stroke-width:1.5px; stroke-linejoin:round; }

@@ -91,7 +91,7 @@ function quadValue(e,x,y){
     const rx=xx-x,ry=yy-y;if(Math.hypot(rx,ry)<1e-9)break;
     const j11=Nx[0]*p1.x+Nx[1]*p2.x+Nx[2]*p3.x+Nx[3]*p4.x,j12=Ne[0]*p1.x+Ne[1]*p2.x+Ne[2]*p3.x+Ne[3]*p4.x;
     const j21=Nx[0]*p1.y+Nx[1]*p2.y+Nx[2]*p3.y+Nx[3]*p4.y,j22=Ne[0]*p1.y+Ne[1]*p2.y+Ne[2]*p3.y+Ne[3]*p4.y;
-    const det=j11*j22-j12*j21;if(Math.abs(det)<1e-14)return null;
+    const det=j11*j22-j12*j21;if(Math.abs(det)<1e-14)return NaN;
     xi-=(j22*rx-j12*ry)/det;eta-=(-j21*rx+j11*ry)/det;
   }
   const N=[(1-xi)*(1-eta),(1+xi)*(1-eta),(1+xi)*(1+eta),(1-xi)*(1+eta)].map(a=>a*.25);
@@ -104,12 +104,11 @@ function elementInterp(idx,x,y){
   const candidates=idx.bins[idx.cy(y)*idx.nx+idx.cx(x)];
   for(const e of candidates){
     if(x<e.minX-eps||x>e.maxX+eps||y<e.minY-eps||y>e.maxY+eps)continue;
-    // If the requested point coincides with a mesh vertex, report it as that node,
-    // not as an interpolated value from whichever adjacent element was searched first.
+    // Exact model node: report the actual node ID rather than an adjacent element.
     const exact=e.v.find(p=>Math.hypot(p.x-x,p.y-y)<=1e-8);
-    if(exact)return {z:exact.z,nodeId:exact.id,elementId:e.id,nodeIds:e.v.map(p=>p.id),weights:null};
+    if(exact)return {z:exact.z,nodeId:exact.id,elementId:e.id,nodeIds:e.v.map(p=>p.id)};
     const result=quadValue(e,x,y);
-    if(result&&Number.isFinite(result.z))return {z:result.z,nodeId:null,elementId:e.id,nodeIds:e.v.map(p=>p.id),weights:result.weights};
+    if(result&&Number.isFinite(result.z))return {z:result.z,nodeId:null,elementId:e.id,nodeIds:e.v.map(p=>p.id)};
   }
   return null;
 }

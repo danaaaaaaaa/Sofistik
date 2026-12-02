@@ -226,10 +226,10 @@ class SofistikAuswertung {
     return lower.concat(upper);
   }
 
-  quelleText(source) {
-    if(source?.nodeId!=null) return `Knoten ${source.nodeId}`;
+  quelleEckpunkt(source) {
+    if(source && source.nodeId !== null && source.nodeId !== undefined) return `Knoten ${source.nodeId}`;
     if(source) return `QUAD ${source.elementId}; interpoliert aus Knoten ${source.nodeIds.join(", ")}`;
-    return "Herkunft unbekannt";
+    return "Herkunft nicht verfügbar";
   }
 
   zeichnung(d,best,L,S) {
@@ -248,15 +248,15 @@ class SofistikAuswertung {
       {n:3,x:best.x+L,y:best.y,z:best.c,source:best.cornerSources?.[2]},
       {n:4,x:best.x+L,y:best.y+S,z:best.e,source:best.cornerSources?.[3]}
     ];
-    const sourceLines=source=>source?.nodeId!=null
+    const originLines=source=>source?.nodeId!=null
       ? [`Knoten ${source.nodeId}`, '']
-      : source ? [`QUAD ${source.elementId} · interpoliert`, `Knoten ${source.nodeIds.join(', ')}`] : ['Herkunft unbekannt', ''];
+      : source ? [`QUAD ${source.elementId} · interpoliert`, `aus Knoten ${source.nodeIds.join(', ')}`] : ['Herkunft nicht verfügbar', ''];
     // Eckpunkt-Informationen als außenliegende Callouts mit Führungslinie.
     // Die Karten werden außerhalb des Rechtecks angeordnet; ihre Positionen
     // werden zusätzlich innerhalb der Zeichenfläche gehalten.
     const labels=corners.map((c,i)=>{
-      const x=X(c.x), y=Y(c.y), bw=250, bh=82, gap=18;
-      const [sourceLine1,sourceLine2]=sourceLines(c.source);
+      const x=X(c.x), y=Y(c.y), bw=218, bh=72, gap=18;
+      const [origin1,origin2]=originLines(c.source);
       const right=(i===2 || i===3), below=(i===0 || i===2);
       let bx=right ? x+gap : x-gap-bw;
       let by=below ? y+gap : y-gap-bh;
@@ -269,12 +269,12 @@ class SofistikAuswertung {
         <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" class="sv-callout-box"/>
         <circle cx="${bx+13}" cy="${by+15}" r="9" class="sv-eckpunkt"/><text x="${bx+13}" y="${by+19}" text-anchor="middle" class="sv-punktnummer">${c.n}</text>
         <text x="${bx+27}" y="${by+17}" class="sv-callout-text">X ${fmt(c.x)} m · Y ${fmt(c.y)} m</text>
-        <text x="${bx+27}" y="${by+34}" class="sv-callout-text">uz ${fmt(c.z)} mm</text>
-        <text x="${bx+27}" y="${by+52}" class="sv-callout-herkunft">${sourceLine1}</text>
-        ${sourceLine2 ? `<text x="${bx+27}" y="${by+68}" class="sv-callout-herkunft">${sourceLine2}</text>` : ''}
+        <text x="${bx+27}" y="${by+33}" class="sv-callout-text">uz ${fmt(c.z)} mm</text>
+        <text x="${bx+27}" y="${by+50}" class="sv-callout-herkunft">${origin1}</text>
+        <text x="${bx+27}" y="${by+64}" class="sv-callout-herkunft">${origin2}</text>
         <circle cx="${x}" cy="${y}" r="5.5" class="sv-eckpunkt-ring"/>`;
     }).join('');
-    const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td><td>${this.quelleText(c.source)}</td></tr>`).join('');
+    const pointRows=corners.map(c=>`<tr><th>Punkt ${c.n}</th><td>${fmt(c.x)} m</td><td>${fmt(c.y)} m</td><td>${fmt(c.z)} mm</td><td>${originLines(c.source).filter(Boolean).join('; ')}</td></tr>`).join('');
     return `<div class="sv-grafik-wrap"><div class="sv-grafik-kopf"><strong>Lage des Rechtecks mit maximaler Verwindung</strong><span>Zoomen: Mausrad / Pinch · Verschieben: Ziehen · Fenstergröße: an der Ecke ziehen</span></div>
       <div class="sv-grafik-toolbar"><button type="button" class="sv-zoom-reset">Ansicht zurücksetzen</button><span>Die Nummern 1–4 markieren die Eckpunkte.</span></div>
       <svg class="sv-grafik" viewBox="0 0 ${W} ${H}" role="img" aria-label="Interaktive Koordinatenumrandung mit markiertem Rechteck der maximalen Verwindung">
@@ -287,7 +287,7 @@ class SofistikAuswertung {
         <text x="${W-18}" y="${H-18}" text-anchor="end" class="sv-achsentext">X [m] →</text>
         <text x="18" y="24" class="sv-achsentext">Y [m] ↑</text>
       </svg><div class="sv-legende"><span><i class="sv-legende-kontur"></i> Äußere Koordinatenumrandung</span><span><i class="sv-legende-rechteck"></i> Rechteck mit größter Verwindung</span><span><i class="sv-legende-punkt"></i> SOFiSTiK-Stützpunkte</span></div>
-      <div class="sv-eckpunkt-tabelle"><strong>Koordinaten und Verformungen der Rechteck-Eckpunkte</strong><div class="sv-tabelle-scroll"><table><thead><tr><th>Punkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Knotenherkunft</th></tr></thead><tbody>${pointRows}</tbody></table></div></div></div>`;
+      <div class="sv-eckpunkt-tabelle"><strong>Koordinaten und Verformungen der Rechteck-Eckpunkte</strong><div class="sv-tabelle-scroll"><table><thead><tr><th>Punkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Herkunft</th></tr></thead><tbody>${pointRows}</tbody></table></div></div></div>`;
   }
 
   async zeichneStuetzpunkte(points) {
@@ -375,11 +375,11 @@ class SofistikAuswertung {
       this.$("sv-ergebnis").innerHTML=`
         <div class="kennwerte"><div style="font-size:1.05rem;font-weight:700">Größte Verwindung: ${best.t.toLocaleString("de-DE",{minimumFractionDigits:3,maximumFractionDigits:3})} mm</div>
         <p>Rechteck: ${L} m × ${S} m · Startpunkt X = ${best.x.toLocaleString("de-DE")} m, Y = ${best.y.toLocaleString("de-DE")} m</p></div>
-        <table><thead><tr><th>Eckpunkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Knotenherkunft</th></tr></thead><tbody>
-        <tr><td>1</td><td>${best.x}</td><td>${best.y}</td><td>${best.a.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[0])}</td></tr>
-        <tr><td>2</td><td>${best.x}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.b.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[1])}</td></tr>
-        <tr><td>3</td><td>${(best.x+L).toFixed(3)}</td><td>${best.y}</td><td>${best.c.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[2])}</td></tr>
-        <tr><td>4</td><td>${(best.x+L).toFixed(3)}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.e.toFixed(3)}</td><td>${this.quelleText(best.cornerSources?.[3])}</td></tr></tbody></table>
+        <table><thead><tr><th>Eckpunkt</th><th>X [m]</th><th>Y [m]</th><th>uz [mm]</th><th>Herkunft</th></tr></thead><tbody>
+        <tr><td>1</td><td>${best.x}</td><td>${best.y}</td><td>${best.a.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[0])}</td></tr>
+        <tr><td>2</td><td>${best.x}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.b.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[1])}</td></tr>
+        <tr><td>3</td><td>${(best.x+L).toFixed(3)}</td><td>${best.y}</td><td>${best.c.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[2])}</td></tr>
+        <tr><td>4</td><td>${(best.x+L).toFixed(3)}</td><td>${(best.y+S).toFixed(3)}</td><td>${best.e.toFixed(3)}</td><td>${this.quelleEckpunkt(best.cornerSources?.[3])}</td></tr></tbody></table>
         <p class="hinweis">t = |(${best.e.toFixed(3)} − ${best.c.toFixed(3)}) − (${best.b.toFixed(3)} − ${best.a.toFixed(3)})| mm</p>
         <div class="sv-grafik-ladehinweis" aria-live="polite">Maximale Verwindung ist berechnet. Die grafische Darstellung wird jetzt separat aufgebaut …</div>`;
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
