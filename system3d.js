@@ -15,7 +15,8 @@ class SystemSeite {
       '<label><input type="checkbox" id="sys-auskomm"> Auskommentiertes ($, //) ebenfalls berücksichtigen</label> &nbsp; ' +
       '<label><input type="checkbox" id="sys-ext" checked> Querschnitte extrudieren (aus: nur Linien)</label> &nbsp; ' +
       '<label><input type="checkbox" id="sys-achsen"> Systemachsen</label> &nbsp; ' +
-      '<label><input type="checkbox" id="sys-punkte" checked> Punkte / Lager</label></p>');
+      '<label><input type="checkbox" id="sys-punkte" checked> Punkte / Lager</label> &nbsp; ' +
+      '<label><input type="checkbox" id="sys-messen"> Messen (Objektfang)</label> <span id="sys-messinfo" style="font-size:.85em;color:#555"></span></p>');
     this.cb = { ak: this.$("sys-auskomm"), ext: this.$("sys-ext"), achsen: this.$("sys-achsen"), pts: this.$("sys-punkte") };
     this.model = null; this.hidden = new Set();
     this.cam = { yaw: -0.6, pitch: 0.5, zoom: 1, px: 0, py: 0 };
@@ -40,6 +41,7 @@ class SystemSeite {
     this.cv.addEventListener("wheel", e => { if(!e.ctrlKey) return; e.preventDefault(); const r = this.cv.getBoundingClientRect(), ux = e.clientX - r.left - r.width / 2, uy = e.clientY - r.top - r.height / 2, old = this.cam.zoom, nz = Math.max(0.1, Math.min(200, old * (e.deltaY < 0 ? 1.15 : 1 / 1.15))), q = nz / old; this.cam.px = ux - (ux - this.cam.px) * q; this.cam.py = uy - (uy - this.cam.py) * q; this.cam.zoom = nz; this.draw(); }, { passive: false });
     window.addEventListener("resize", () => this.draw());
     if (window.ResizeObserver) { let l = ""; new ResizeObserver(() => { const r = this.cv.getBoundingClientRect(), k = Math.round(r.width) + "x" + Math.round(r.height); if (r.width > 0 && k !== l) { l = k; this.draw(); } }).observe(this.cv); }
+    this.initMessen();
     this.update();
   }
   save() { try { localStorage.setItem(this.KEY, JSON.stringify({ code: this.code.value, ak: this.cb.ak.checked, ext: this.cb.ext.checked, ach: this.cb.achsen.checked, pts: this.cb.pts.checked })); } catch (e) {} }
@@ -225,6 +227,49 @@ class SystemSeite {
     this.draw();
   }
 
+
+  // ---------- Messen mit Objektfang ----------
+  initMessen() {
+    const ms = this.ms = { on: false, pts: [], hov: null, raf: 0 }, cv = this.cv, cb = this.$("sys-messen"); let pd = null;
+    cb.addEventListener("change", () => { ms.on = cb.checked; ms.pts = []; ms.hov = null; cv.style.cursor = ms.on ? "crosshair" : ""; this.messInfo(); this.draw(); });
+    cv.addEventListener("pointerdown", e => { pd = { x: e.clientX, y: e.clientY }; });
+    cv.addEventListener("pointerup", e => {
+      if (!ms.on || !pd) return; const moved = Math.hypot(e.clientX - pd.x, e.clientY - pd.y); pd = null;
+      if (moved > 4 || e.button !== 0 || e.shiftKey) return; const p = this.fang(e); if (!p) return;
+      ms.pts = ms.pts.length >= 2 ? [p] : ms.pts.concat([p]); this.messInfo(); this.overlayDraw();
+    });
+    cv.addEventListener("pointermove", e => {
+      if (!ms.on || this.drag) return; ms.hov = this.fang(e);
+      if (!ms.raf) ms.raf = requestAnimationFrame(() => { ms.raf = 0; this.overlayDraw(); });
+    });
+    cv.addEventListener("pointerleave", () => { if (ms.hov) { ms.hov = null; this.overlayDraw(); } });
+    window.addEventListener("keydown", e => { if (e.key === "Escape" && ms.on) { ms.pts = []; ms.hov = null; this.messInfo(); this.overlayDraw(); } });
+  }
+  fang(e) {
+    const r = this.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, prio = { Ende: 0, Ecke: 1, Mitte: 2, Punkt: 0 };
+    let best = null, bs = 1e9;
+    for (const o of this._snap || []) { const d = Math.hypot(o.x - x, o.y - y); if (d > 12) continue; const sc = d + prio[o.t] * 3; if (sc < bs) { bs = sc; best = o; } }
+    return best ? { w: best.w, t: best.t } : null;
+  }
+  f3(v) { return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 3 }); }
+  messText(a, b) { const d = [b.w[0] - a.w[0], b.w[1] - a.w[1], b.w[2] - a.w[2]]; return `L = ${this.f3(Math.hypot(...d))} m   ΔX = ${this.f3(d[0])}   ΔY = ${this.f3(d[1])}   ΔZ = ${this.f3(d[2])}`; }
+  messInfo() { const el = this.$("sys-messinfo"), p = this.ms.pts; el.textContent = !this.ms.on ? "" : p.length === 2 ? this.messText(p[0], p[1]) + " (Esc: löschen)" : p.length === 1 ? "Zweiten Punkt wählen …" : "Ersten Punkt wählen (Ende, Ecke, Mitte, Punkt werden gefangen)"; }
+  overlayDraw() {
+    if (!this._bg || !this._v) return; const g = this.cv.getContext("2d"), dpr = window.devicePixelRatio || 1;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.cv.width, this.cv.height); g.drawImage(this._bg, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0); this.overlay(g);
+  }
+  overlay(g) {
+    const ms = this.ms; if (!ms || !ms.on || !this._v) return; const { W, H, k } = this._v, P = ms.pts.slice(); let live = false;
+    if (P.length === 1 && ms.hov) { P.push(ms.hov); live = true; }
+    const S = P.map(p => this.scr(p.w, W, H, k));
+    if (P.length === 2) {
+      g.save(); g.strokeStyle = "#d6204a"; g.lineWidth = 1.8; g.setLineDash(live ? [4, 4] : []); g.beginPath(); g.moveTo(S[0].x, S[0].y); g.lineTo(S[1].x, S[1].y); g.stroke(); g.restore();
+      window.messLabel(g, (S[0].x + S[1].x) / 2, (S[0].y + S[1].y) / 2, this.messText(P[0], P[1]));
+    }
+    ms.pts.forEach(p => { const s = this.scr(p.w, W, H, k); window.messMarker(g, s.x, s.y, p.t); });
+    if (ms.hov && !ms.pts.includes(ms.hov)) { const s = this.scr(ms.hov.w, W, H, k); window.messMarker(g, s.x, s.y, ms.hov.t); }
+  }
+
   // ---------- 3D-Darstellung ----------
   rot(d) { const { yaw, pitch } = this.cam, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch); const x = d[0] * cy - d[1] * sy, y = d[0] * sy + d[1] * cy; return { sx: x, up: d[2] * cp + y * sp, dep: y * cp - d[2] * sp }; }
   scr(w, W, H, k) { const d = [w[0] - this.ctr[0], -w[1] - this.ctr[1], -w[2] - this.ctr[2]], r = this.rot(d); return { x: W / 2 + this.cam.px + r.sx * k, y: H / 2 + this.cam.py - r.up * k, z: r.dep }; }
@@ -246,22 +291,26 @@ class SystemSeite {
       return [[ya + ny * h, za + nz * h], [ye + ny * h, ze + nz * h], [ye - ny * h, ze - nz * h], [ya - ny * h, za - nz * h]].map(c => [c[0] / 1000, c[1] / 1000]);
     });
   }
-  draw() {
+  draw() { this.drawBase(); const g = this.cv.getContext("2d"); this.overlay(g); }
+  drawBase() {
+    this._snap = []; this._v = null;
     const { g, w: W, h: H } = canvasVorbereiten(this.cv); const M = this.model;
     g.fillStyle = "#f4f6f8"; g.fillRect(0, 0, W, H);
     if (!M || (!M.slns.length && !M.pts.size)) { g.fillStyle = "#777"; g.font = "14px sans-serif"; g.fillText("Noch kein System erkannt.", 16, 28); return; }
     const k = 0.5 * Math.min(W * 0.95, H * 1.3) / this.R * this.cam.zoom, hue = new Map(this.groups.map(x => [x.g, x.hue]));
-    const faces = [], lines = []; const ext = this.cb.ext.checked;
+    const faces = [], lines = [], snp = []; const ext = this.cb.ext.checked;
     for (const s of M.slns) {
       if (this.hidden.has(s.grp)) continue;
       const fr = this.frame(s); if (!fr) continue;
       const [qa, qb = qa] = String(s.qnr).split("."), A = this.secMap.get(qa), B = this.secMap.get(qb) || A;
       lines.push([s.p1, s.p2]);
+      snp.push({ w: s.p1, t: "Ende" }, { w: s.p2, t: "Ende" }, { w: [(s.p1[0] + s.p2[0]) / 2, (s.p1[1] + s.p2[1]) / 2, (s.p1[2] + s.p2[2]) / 2], t: "Mitte" });
       if (!ext || !A) continue;
       const ca = this.corners(A), cb = B.plates.length === A.plates.length ? this.corners(B) : ca;
       const at = (c, p) => [p[0] + c[0] * fr.ey[0] + c[1] * fr.ez[0], p[1] + c[0] * fr.ey[1] + c[1] * fr.ez[1], p[2] + c[0] * fr.ey[2] + c[1] * fr.ez[2]];
       ca.forEach((pa, i) => {
         const S = pa.map(c => at(c, s.p1)), T = cb[i].map(c => at(c, s.p2));
+        S.forEach(v => snp.push({ w: v, t: "Ecke" })); T.forEach(v => snp.push({ w: v, t: "Ecke" }));
         for (let j = 0; j < 4; j++) faces.push({ q: [S[j], S[(j + 1) % 4], T[(j + 1) % 4], T[j]], h: hue.get(s.grp) });
         faces.push({ q: S, h: hue.get(s.grp) }); faces.push({ q: T, h: hue.get(s.grp) });
       });
@@ -296,6 +345,10 @@ class SystemSeite {
       const r = this.rot([v[0], -v[1], -v[2]]); g.strokeStyle = c; g.fillStyle = c; g.beginPath(); g.moveTo(o.x, o.y); g.lineTo(o.x + r.sx * 30, o.y - r.up * 30); g.stroke(); g.fillText(n, o.x + r.sx * 36 - 4, o.y - r.up * 36 + 4);
     });
     g.fillStyle = "#666"; g.fillText("Z positiv nach unten", 10, H - 8);
+    if (this.cb.pts.checked) for (const q of M.pts.values()) snp.push({ w: [q.x, q.y, q.z], t: "Punkt" });
+    this._v = { W, H, k };
+    this._snap = snp.map(o => { const p = this.scr(o.w, W, H, k); return { w: o.w, t: o.t, x: p.x, y: p.y }; });
+    if (this.ms && this.ms.on) { const bg = this._bg || (this._bg = document.createElement("canvas")); bg.width = this.cv.width; bg.height = this.cv.height; bg.getContext("2d").drawImage(this.cv, 0, 0); }
   }
 }
 window.systemSeite = null;

@@ -1,10 +1,29 @@
 "use strict";
 
 /** Einfache SOFiSTiK-STO- und BLEC-Vorschau, ohne eval oder externe Bibliotheken. */
+
+/** Objektfang-Hilfen (gemeinsam für Querschnitts- und 3D-Ansicht) */
+window.messMarker=function(g,x,y,t){
+  const col={Ende:"#1a9850",Ecke:"#e67e22",Mitte:"#2c6fbb",Ursprung:"#c00000",Punkt:"#8e44ad",frei:"#333"}[t]||"#333";
+  g.save();g.setLineDash([]);g.strokeStyle=col;g.fillStyle="rgba(255,255,255,.65)";g.lineWidth=2;g.beginPath();
+  if(t==="Ende")g.rect(x-5,y-5,10,10);
+  else if(t==="Ecke"){g.moveTo(x,y-7);g.lineTo(x+7,y);g.lineTo(x,y+7);g.lineTo(x-7,y);g.closePath();}
+  else if(t==="Mitte"){g.moveTo(x,y-7);g.lineTo(x+7,y+5);g.lineTo(x-7,y+5);g.closePath();}
+  else if(t==="frei"){g.moveTo(x-6,y);g.lineTo(x+6,y);g.moveTo(x,y-6);g.lineTo(x,y+6);}
+  else g.arc(x,y,6,0,Math.PI*2);
+  if(t!=="frei")g.fill();g.stroke();
+  if(t!=="frei"){g.font="11px system-ui";g.fillStyle=col;g.textAlign="left";g.fillText(t,x+10,y-9);}
+  g.restore();
+};
+window.messLabel=function(g,x,y,text){
+  g.save();g.font="12px system-ui";const w=g.measureText(text).width+10;g.fillStyle="rgba(255,255,255,.92)";g.strokeStyle="#333";g.lineWidth=1;
+  g.fillRect(x+8,y-24,w,20);g.strokeRect(x+8,y-24,w,20);g.fillStyle="#111";g.textAlign="left";g.fillText(text,x+13,y-10);g.restore();
+};
+
 class QuerschnittSeite {
   constructor() {
     this.$ = id => document.getElementById(id); window.qsSeite = this;
-    const lp=this.$("qs-leeren").parentElement;lp.insertAdjacentHTML("beforebegin",'<p class="qs-schalter"><label><input type="checkbox" id="qs-auskomm"> Auskommentiertes ($, //) ebenfalls berücksichtigen</label> &nbsp; <label><input type="checkbox" id="qs-dicke" checked> Bleche mit Dicke darstellen (aus: nur Achsen)</label></p>');
+    const lp=this.$("qs-leeren").parentElement;lp.insertAdjacentHTML("beforebegin",'<p class="qs-schalter"><label><input type="checkbox" id="qs-auskomm"> Auskommentiertes ($, //) ebenfalls berücksichtigen</label> &nbsp; <label><input type="checkbox" id="qs-dicke" checked> Bleche mit Dicke darstellen (aus: nur Achsen)</label> &nbsp; <label><input type="checkbox" id="qs-messen"> Messen (Objektfang)</label> <span id="qs-messinfo" style="font-size:.85em;color:#555"></span></p>');
     this.auskomm=this.$("qs-auskomm"); this.dicke=this.$("qs-dicke"); this.vars = this.$("qs-variablen"); this.code = this.$("qs-code"); this.canvas = this.$("qs-canvas");
     this.ctx = this.canvas.getContext("2d"); this.sections = []; this.view = { scale: 1, dx: 0, dy: 0 }; this.drag = null;
     this.KEY="sofistik-querschnitte-v1"; this.restore();
@@ -17,7 +36,7 @@ class QuerschnittSeite {
     this.canvas.addEventListener("pointerdown", e => { this.canvas.setPointerCapture(e.pointerId); this.drag={x:e.clientX,y:e.clientY,dx:this.view.dx,dy:this.view.dy}; this.canvas.style.cursor="grabbing"; });
     this.canvas.addEventListener("pointermove", e => { if(!this.drag)return; this.view.dx=this.drag.dx+e.clientX-this.drag.x; this.view.dy=this.drag.dy+e.clientY-this.drag.y; this.draw(); });
     const end=()=>{this.drag=null;this.canvas.style.cursor="grab";}; this.canvas.addEventListener("pointerup",end); this.canvas.addEventListener("pointercancel",end);
-    this.canvas.addEventListener("dblclick",()=>this.reset()); window.addEventListener("resize",()=>this.draw()); if(window.ResizeObserver){let _l="";new ResizeObserver(()=>{const r=this.canvas.getBoundingClientRect(),k=Math.round(r.width)+"x"+Math.round(r.height);if(r.width>0&&k!==_l){_l=k;this.draw();}}).observe(this.canvas);} this.update();
+    this.initMessen(); this.canvas.addEventListener("dblclick",()=>this.reset()); window.addEventListener("resize",()=>this.draw()); if(window.ResizeObserver){let _l="";new ResizeObserver(()=>{const r=this.canvas.getBoundingClientRect(),k=Math.round(r.width)+"x"+Math.round(r.height);if(r.width>0&&k!==_l){_l=k;this.draw();}}).observe(this.canvas);} this.update();
   }
   save(){try{localStorage.setItem(this.KEY,JSON.stringify({vars:this.vars.value,code:this.code.value,sel:this.$("qs-auswahl").value,ak:this.auskomm.checked,dk:this.dicke.checked}));}catch(e){}}
   restore(){try{const d=JSON.parse(localStorage.getItem(this.KEY)||"null");if(d){this.vars.value=d.vars||"";this.code.value=d.code||"";this.savedSel=d.sel;this.auskomm.checked=!!d.ak;this.dicke.checked=d.dk!==false;}}catch(e){}}
@@ -121,14 +140,15 @@ class QuerschnittSeite {
   }
   current(){return this.sections[Number(this.$("qs-auswahl").value)]||null;}
   geometry(section){const Y=section.offset.y,Z=section.offset.z;return section.plates.map(p=>{const dy=p.YE-p.YA,dz=p.ZE-p.ZA,L=Math.hypot(dy,dz);if(L<1e-10)throw Error(`QNR ${section.qnr}: BLEC ${p.id} hat keine Länge.`);const ny=-dz/L,nz=dy/L;return {id:p.id,points:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z],[p.YE+Y+ny*p.D/2,p.ZE+Z+nz*p.D/2],[p.YA+Y+ny*p.D/2,p.ZA+Z+nz*p.D/2]].map((q,i)=>i<2?[q[0]-ny*p.D/2,q[1]-nz*p.D/2]:q),axis:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z]],thickness:p.D};});}
-  draw(){const c=this.canvas,r=c.getBoundingClientRect();if(r.width<2||r.height<2)return;const dpr=window.devicePixelRatio||1,w=Math.max(r.width,200),h=Math.max(r.height,260);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}const g=this.ctx;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);g.fillStyle="#f4f6f8";g.fillRect(0,0,w,h);const s=this.current();if(!s){g.fillStyle="#667";g.font="14px system-ui";g.textAlign="center";g.fillText("Querschnitt nach Eingabe vollständig erkannter BLEC-Blöcke hier dargestellt",w/2,h/2);return;}
-    let shapes;try{shapes=this.geometry(s);}catch(e){return;}const pts=shapes.flatMap(x=>x.points),bY0=Math.min(...pts.map(p=>p[0])),bY1=Math.max(...pts.map(p=>p[0])),bZ0=Math.min(...pts.map(p=>p[1])),bZ1=Math.max(...pts.map(p=>p[1])),minY=Math.min(bY0,0),maxY=Math.max(bY1,0),minZ=Math.min(bZ0,0),maxZ=Math.max(bZ1,0);const pad=95,fit=Math.min((w-2*pad)/Math.max(maxY-minY,1),(h-2*pad)/Math.max(maxZ-minZ,1));const scale=fit*this.view.scale,ox=(w-(maxY-minY)*scale)/2-minY*scale+this.view.dx,oy=(h-(maxZ-minZ)*scale)/2-minZ*scale+this.view.dy;const X=y=>ox+y*scale, Z=z=>oy+z*scale;
+  draw(){const c=this.canvas,r=c.getBoundingClientRect();if(r.width<2||r.height<2)return;const dpr=window.devicePixelRatio||1,w=Math.max(r.width,200),h=Math.max(r.height,260);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}const g=this.ctx;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);g.fillStyle="#f4f6f8";g.fillRect(0,0,w,h);this._tr=null;const s=this.current();if(!s){g.fillStyle="#667";g.font="14px system-ui";g.textAlign="center";g.fillText("Querschnitt nach Eingabe vollständig erkannter BLEC-Blöcke hier dargestellt",w/2,h/2);return;}
+    let shapes;try{shapes=this.geometry(s);}catch(e){return;}const pts=shapes.flatMap(x=>x.points),bY0=Math.min(...pts.map(p=>p[0])),bY1=Math.max(...pts.map(p=>p[0])),bZ0=Math.min(...pts.map(p=>p[1])),bZ1=Math.max(...pts.map(p=>p[1])),minY=Math.min(bY0,0),maxY=Math.max(bY1,0),minZ=Math.min(bZ0,0),maxZ=Math.max(bZ1,0);const pad=95,fit=Math.min((w-2*pad)/Math.max(maxY-minY,1),(h-2*pad)/Math.max(maxZ-minZ,1));const scale=fit*this.view.scale,ox=(w-(maxY-minY)*scale)/2-minY*scale+this.view.dx,oy=(h-(maxZ-minZ)*scale)/2-minZ*scale+this.view.dy;const X=y=>ox+y*scale, Z=z=>oy+z*scale;this._tr={ox,oy,scale};this._snapPts=this.snapList(shapes);
     // Light grid at a scale-aware interval.
     const span=Math.max(maxY-minY,maxZ-minZ), step=span>5000?1000:span>1000?200:span>300?50:span>100?20:10;g.strokeStyle="#e0e4e8";g.lineWidth=1;g.beginPath();for(let y=Math.ceil(minY/step)*step;y<=maxY;y+=step){g.moveTo(X(y),0);g.lineTo(X(y),h);}for(let z=Math.ceil(minZ/step)*step;z<=maxZ;z+=step){g.moveTo(0,Z(z));g.lineTo(w,Z(z));}g.stroke();
     const colors=["#3977a8","#d07b29","#528b63","#8c68a8","#bf5960","#3e9590"];if(this.dicke.checked)shapes.forEach((sh,i)=>{g.beginPath();sh.points.forEach((p,j)=>j?g.lineTo(X(p[0]),Z(p[1])):g.moveTo(X(p[0]),Z(p[1])));g.closePath();g.fillStyle=colors[i%colors.length];g.globalAlpha=.76;g.fill();g.globalAlpha=1;g.strokeStyle="#163b59";g.lineWidth=1.5;g.stroke();});
     g.save();g.setLineDash([8,5]);g.strokeStyle=this.dicke.checked?"#111":"#163b59";g.lineWidth=this.dicke.checked?1.2:2;shapes.forEach(sh=>{g.beginPath();g.moveTo(X(sh.axis[0][0]),Z(sh.axis[0][1]));g.lineTo(X(sh.axis[1][0]),Z(sh.axis[1][1]));g.stroke();});g.restore();
     g.strokeStyle="#333";g.fillStyle="#333";g.lineWidth=1.3;g.beginPath();const ax0=w-150,ay0=40;g.moveTo(ax0,ay0);g.lineTo(ax0+40,ay0);g.moveTo(ax0,ay0);g.lineTo(ax0,ay0+36);g.stroke();g.font="12px system-ui";g.textAlign="left";g.fillText("+Y",ax0+44,ay0+4);g.fillText("+Z (nach unten)",ax0+6,ay0+50);g.fillStyle="#444";g.fillText(`${s.label} · QNR ${s.qnr} · YM=${s.offset.y} mm · ZM=${s.offset.z} mm`,12,20);
     this.drawDims(g,s,shapes,X,Z,bY0,bY1,bZ0,bZ1,w,h);
+    this.drawMess(g,X,Z);
     }
   drawDims(g,s,shapes,X,Z,bY0,bY1,bZ0,bZ1,w,h){
     const uniq=a=>{const r=[];a.slice().sort((x,y)=>x-y).forEach(v=>{if(!r.length||Math.abs(v-r[r.length-1])>0.01)r.push(v);});return r;};
@@ -148,6 +168,39 @@ class QuerschnittSeite {
     const ox=X(0),oz=Z(0);g.strokeStyle="#c00000";g.fillStyle="#c00000";g.lineWidth=1.6;g.setLineDash([]);g.beginPath();g.moveTo(ox-12,oz);g.lineTo(ox+22,oz);g.moveTo(ox,oz-12);g.lineTo(ox,oz+22);g.stroke();g.beginPath();g.arc(ox,oz,4,0,Math.PI*2);g.stroke();g.font="bold 12px system-ui";g.textAlign="left";g.fillText("Ursprung (Y=0, Z=0)",ox+8,oz-8);g.font="11px system-ui";g.fillText("y",ox+24,oz+4);g.fillText("z",ox+3,oz+34);
     g.restore();
     }
+
+  // ---------- Messen mit Objektfang ----------
+  snapList(shapes){
+    const L=[],seen=new Set(),add=(y,z,t)=>{const k=t+Math.round(y*100)+"_"+Math.round(z*100);if(seen.has(k))return;seen.add(k);L.push({y,z,t});};
+    shapes.forEach(sh=>sh.axis.forEach(p=>add(p[0],p[1],"Ende")));
+    shapes.forEach(sh=>sh.points.forEach(p=>add(p[0],p[1],"Ecke")));
+    shapes.forEach(sh=>{add((sh.axis[0][0]+sh.axis[1][0])/2,(sh.axis[0][1]+sh.axis[1][1])/2,"Mitte");const n=sh.points.length;sh.points.forEach((p,i)=>{const q=sh.points[(i+1)%n];add((p[0]+q[0])/2,(p[1]+q[1])/2,"Mitte");});});
+    add(0,0,"Ursprung");return L;
+  }
+  initMessen(){
+    const ms=this.ms={on:false,pts:[],hov:null},cv=this.canvas,cb=this.$("qs-messen");let pd=null;
+    cb.addEventListener("change",()=>{ms.on=cb.checked;ms.pts=[];ms.hov=null;cv.style.cursor=ms.on?"crosshair":"grab";this.messInfo();this.draw();});
+    cv.addEventListener("pointerdown",e=>{pd={x:e.clientX,y:e.clientY};});
+    cv.addEventListener("pointerup",e=>{if(!ms.on||!pd)return;const moved=Math.hypot(e.clientX-pd.x,e.clientY-pd.y);pd=null;if(moved>4||e.button!==0)return;const p=this.fang(e);if(!p)return;ms.pts=ms.pts.length>=2?[p]:ms.pts.concat([p]);this.messInfo();this.draw();cv.style.cursor="crosshair";});
+    cv.addEventListener("pointermove",e=>{if(!ms.on||this.drag)return;ms.hov=this.fang(e);this.draw();});
+    cv.addEventListener("pointerleave",()=>{if(ms.hov){ms.hov=null;this.draw();}});
+    window.addEventListener("keydown",e=>{if(e.key==="Escape"&&ms.on){ms.pts=[];ms.hov=null;this.messInfo();this.draw();}});
+  }
+  fang(e){
+    const tr=this._tr;if(!tr)return null;const r=this.canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,prio={Ende:0,Ecke:1,Mitte:2,Ursprung:3};
+    let best=null,bs=1e9;for(const o of this._snapPts||[]){const d=Math.hypot(tr.ox+o.y*tr.scale-x,tr.oy+o.z*tr.scale-y);if(d>12)continue;const sc=d+prio[o.t]*3;if(sc<bs){bs=sc;best=o;}}
+    return best?{y:best.y,z:best.z,t:best.t}:{y:(x-tr.ox)/tr.scale,z:(y-tr.oy)/tr.scale,t:"frei"};
+  }
+  messText(a,b){const dy=b.y-a.y,dz=b.z-a.z;return `L = ${this.fmt(Math.hypot(dy,dz))} mm   ΔY = ${this.fmt(dy)}   ΔZ = ${this.fmt(dz)}`;}
+  messInfo(){const el=this.$("qs-messinfo"),p=this.ms.pts;el.textContent=!this.ms.on?"":p.length===2?this.messText(p[0],p[1])+" (Esc: löschen)":p.length===1?"Zweiten Punkt wählen …":"Ersten Punkt wählen (Ende, Ecke, Mitte, Ursprung werden gefangen)";}
+  drawMess(g,X,Z){
+    const ms=this.ms;if(!ms||!ms.on||!this._tr)return;const P=ms.pts.slice();let live=false;
+    if(P.length===1&&ms.hov){P.push(ms.hov);live=true;}
+    if(P.length===2){g.save();g.strokeStyle="#d6204a";g.lineWidth=1.8;g.setLineDash(live?[4,4]:[]);g.beginPath();g.moveTo(X(P[0].y),Z(P[0].z));g.lineTo(X(P[1].y),Z(P[1].z));g.stroke();g.restore();
+      window.messLabel(g,(X(P[0].y)+X(P[1].y))/2,(Z(P[0].z)+Z(P[1].z))/2,this.messText(P[0],P[1]));}
+    ms.pts.forEach(p=>window.messMarker(g,X(p.y),Z(p.z),p.t==="frei"?"frei":p.t));
+    if(ms.hov&&!ms.pts.includes(ms.hov))window.messMarker(g,X(ms.hov.y),Z(ms.hov.z),ms.hov.t);
+  }
   renderComponents(){const s=this.current(),box=this.$("qs-bauteile");if(!s){box.innerHTML="";return;}try{this.geometry(s);}catch(e){box.innerHTML=`<p class="fehler">${this.escape(e.message)}</p>`;return;}box.innerHTML=`<h3>BLEC-Bauteile</h3><table class="qs-tabelle"><thead><tr><th>BLEC</th><th>YA [mm]</th><th>ZA [mm]</th><th>YE [mm]</th><th>ZE [mm]</th><th>D [mm]</th></tr></thead><tbody>${s.plates.map(p=>`<tr><td>${p.id}</td><td>${this.fmt(p.YA+s.offset.y)}</td><td>${this.fmt(p.ZA+s.offset.z)}</td><td>${this.fmt(p.YE+s.offset.y)}</td><td>${this.fmt(p.ZE+s.offset.z)}</td><td>${this.fmt(p.D)}</td></tr>`).join("")}</tbody></table>`;}
   fmt(x){return Number(x).toLocaleString("de-DE",{maximumFractionDigits:3});}
 }
