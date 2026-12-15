@@ -13,7 +13,7 @@ class QuerschnittSeite {
     this.$("qs-auswahl").addEventListener("change", () => { this.save(); this.view = { scale: 1, dx: 0, dy: 0 }; this.draw(); this.renderComponents(); });
     this.$("qs-reset").addEventListener("click", () => this.reset());
     this.$("qs-leeren").addEventListener("click", () => { this.vars.value = ""; this.code.value = ""; this.update(); this.save(); });
-    this.canvas.addEventListener("wheel", e => { e.preventDefault(); const r = this.canvas.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top, old=this.view.scale, next=Math.max(.15,Math.min(20,old*Math.exp(-e.deltaY*.001))); this.view.dx=x-(x-this.view.dx)*next/old; this.view.dy=y-(y-this.view.dy)*next/old; this.view.scale=next; this.draw(); }, { passive:false });
+    this.canvas.addEventListener("wheel", e => { if(!e.ctrlKey) return; e.preventDefault(); const r = this.canvas.getBoundingClientRect(), x=e.clientX-r.left-r.width/2, y=e.clientY-r.top-r.height/2, old=this.view.scale, next=Math.max(.15,Math.min(20,old*Math.exp(-e.deltaY*.001))); this.view.dx=x-(x-this.view.dx)*next/old; this.view.dy=y-(y-this.view.dy)*next/old; this.view.scale=next; this.draw(); }, { passive:false });
     this.canvas.addEventListener("pointerdown", e => { this.canvas.setPointerCapture(e.pointerId); this.drag={x:e.clientX,y:e.clientY,dx:this.view.dx,dy:this.view.dy}; this.canvas.style.cursor="grabbing"; });
     this.canvas.addEventListener("pointermove", e => { if(!this.drag)return; this.view.dx=this.drag.dx+e.clientX-this.drag.x; this.view.dy=this.drag.dy+e.clientY-this.drag.y; this.draw(); });
     const end=()=>{this.drag=null;this.canvas.style.cursor="grab";}; this.canvas.addEventListener("pointerup",end); this.canvas.addEventListener("pointercancel",end);
@@ -116,7 +116,8 @@ class QuerschnittSeite {
     if(!keys.length){box.innerHTML="";return;}
     const hin=hints.length?`<div class="qs-hinweise"><strong>Hinweis:</strong><ul>${hints.map(h=>`<li>${this.escape(h)}</li>`).join("")}</ul></div>`:"";
     const rows=keys.map(k=>{const ok=k in values;const isNum=/^[-+]?[\d.,]+$/.test(raw[k]);return `<tr class="${ok?"":"fehlt"}"><td><code>${this.escape(k)}</code></td><td class="zahl">${ok?this.escape(Number(values[k]).toLocaleString("de-DE",{maximumFractionDigits:6})):"nicht auflösbar"}</td><td class="einheit">${this.escape(units[k]||"–")}</td><td class="def">${isNum?"":this.escape(raw[k])}</td></tr>`;}).join("");
-    box.innerHTML=`${hin}<details class="qs-vardetails" open><summary>Variablen (${keys.length})</summary><div class="qs-vartabelle-wrap"><table class="qs-vartabelle"><thead><tr><th>Variable</th><th>Wert</th><th>Einheit</th><th>Definition</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+    box.innerHTML=`${hin}<details class="qs-vardetails" open><summary>Variablen (${keys.length})</summary><input type="search" class="qs-varsuche" placeholder="Variable suchen …" value="${(window.qsVarQuery||'').replace(/"/g,'&quot;')}"><div class="qs-vartabelle-wrap"><table class="qs-vartabelle"><thead><tr><th>Variable</th><th>Wert</th><th>Einheit</th><th>Definition</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+    window.qsVarFilter&&window.qsVarFilter(box);
   }
   current(){return this.sections[Number(this.$("qs-auswahl").value)]||null;}
   geometry(section){const Y=section.offset.y,Z=section.offset.z;return section.plates.map(p=>{const dy=p.YE-p.YA,dz=p.ZE-p.ZA,L=Math.hypot(dy,dz);if(L<1e-10)throw Error(`QNR ${section.qnr}: BLEC ${p.id} hat keine Länge.`);const ny=-dz/L,nz=dy/L;return {id:p.id,points:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z],[p.YE+Y+ny*p.D/2,p.ZE+Z+nz*p.D/2],[p.YA+Y+ny*p.D/2,p.ZA+Z+nz*p.D/2]].map((q,i)=>i<2?[q[0]-ny*p.D/2,q[1]-nz*p.D/2]:q),axis:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z]],thickness:p.D};});}
@@ -150,3 +151,29 @@ class QuerschnittSeite {
   renderComponents(){const s=this.current(),box=this.$("qs-bauteile");if(!s){box.innerHTML="";return;}try{this.geometry(s);}catch(e){box.innerHTML=`<p class="fehler">${this.escape(e.message)}</p>`;return;}box.innerHTML=`<h3>BLEC-Bauteile</h3><table class="qs-tabelle"><thead><tr><th>BLEC</th><th>YA [mm]</th><th>ZA [mm]</th><th>YE [mm]</th><th>ZE [mm]</th><th>D [mm]</th></tr></thead><tbody>${s.plates.map(p=>`<tr><td>${p.id}</td><td>${this.fmt(p.YA+s.offset.y)}</td><td>${this.fmt(p.ZA+s.offset.z)}</td><td>${this.fmt(p.YE+s.offset.y)}</td><td>${this.fmt(p.ZE+s.offset.z)}</td><td>${this.fmt(p.D)}</td></tr>`).join("")}</tbody></table>`;}
   fmt(x){return Number(x).toLocaleString("de-DE",{maximumFractionDigits:3});}
 }
+
+(function(){
+  window.qsVarQuery=window.qsVarQuery||"";
+  window.qsVarFilter=function(root){
+    const t=(window.qsVarQuery||"").trim().toLowerCase();
+    root.querySelectorAll(".qs-vartabelle").forEach(tb=>{
+      let n=0;
+      tb.querySelectorAll("tbody tr").forEach(tr=>{
+        const ok=!t||tr.textContent.toLowerCase().includes(t);
+        tr.style.display=ok?"":"none"; if(ok)n++;
+      });
+      let m=tb.parentElement.nextElementSibling;
+      const wrap=tb.parentElement;
+      let hint=wrap.querySelector(".qs-keintreffer");
+      if(!n){ if(!hint){hint=document.createElement("p");hint.className="qs-keintreffer";hint.textContent="Keine Treffer";wrap.appendChild(hint);} }
+      else if(hint) hint.remove();
+    });
+  };
+  document.addEventListener("input",e=>{
+    const el=e.target;
+    if(!el.classList||!el.classList.contains("qs-varsuche"))return;
+    window.qsVarQuery=el.value;
+    document.querySelectorAll(".qs-varsuche").forEach(o=>{if(o!==el)o.value=el.value;});
+    window.qsVarFilter(document);
+  });
+})();

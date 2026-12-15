@@ -37,7 +37,7 @@ class SystemSeite {
     });
     const end = () => { this.drag = null; };
     this.cv.addEventListener("pointerup", end); this.cv.addEventListener("pointercancel", end);
-    this.cv.addEventListener("wheel", e => { e.preventDefault(); this.cam.zoom = Math.max(0.1, Math.min(200, this.cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); this.draw(); }, { passive: false });
+    this.cv.addEventListener("wheel", e => { if(!e.ctrlKey) return; e.preventDefault(); const r = this.cv.getBoundingClientRect(), ux = e.clientX - r.left - r.width / 2, uy = e.clientY - r.top - r.height / 2, old = this.cam.zoom, nz = Math.max(0.1, Math.min(200, old * (e.deltaY < 0 ? 1.15 : 1 / 1.15))), q = nz / old; this.cam.px = ux - (ux - this.cam.px) * q; this.cam.py = uy - (uy - this.cam.py) * q; this.cam.zoom = nz; this.draw(); }, { passive: false });
     window.addEventListener("resize", () => this.draw());
     if (window.ResizeObserver) { let l = ""; new ResizeObserver(() => { const r = this.cv.getBoundingClientRect(), k = Math.round(r.width) + "x" + Math.round(r.height); if (r.width > 0 && k !== l) { l = k; this.draw(); } }).observe(this.cv); }
     this.update();
@@ -218,7 +218,8 @@ class SystemSeite {
     this.$("sys-fehler").innerHTML = h;
     this.$("sys-hinweise").innerHTML = infos.length ? `<div class="qs-hinweise"><ul>${infos.map(i => `<li>${this.esc(i)}</li>`).join("")}</ul></div>` : "";
     const uv = [...M.used].filter(k => k in M.V).sort();
-    this.$("sys-variablen").innerHTML = uv.length ? `<details class="qs-vardetails"><summary>Verwendete Variablen (${uv.length})</summary><div class="qs-vartabelle-wrap"><table class="qs-vartabelle"><thead><tr><th>Variable</th><th>Wert</th></tr></thead><tbody>${uv.map(k => `<tr><td><code>${this.esc(k)}</code></td><td class="zahl">${this.fmt(M.V[k])}</td></tr>`).join("")}</tbody></table></div></details>` : "";
+    this.$("sys-variablen").innerHTML = uv.length ? `<details class="qs-vardetails"><summary>Verwendete Variablen (${uv.length})</summary><input type="search" class="qs-varsuche" placeholder="Variable suchen …" value="${(window.qsVarQuery||'').replace(/"/g,'&quot;')}"><div class="qs-vartabelle-wrap"><table class="qs-vartabelle"><thead><tr><th>Variable</th><th>Wert</th></tr></thead><tbody>${uv.map(k => `<tr><td><code>${this.esc(k)}</code></td><td class="zahl">${this.fmt(M.V[k])}</td></tr>`).join("")}</tbody></table></div></details>` : "";
+    window.qsVarFilter && window.qsVarFilter(this.$("sys-variablen"));
     this.$("sys-gruppen").innerHTML = this.groups.map(g => `<label class="sys-grp"><input type="checkbox" data-g="${g.g}" ${this.hidden.has(g.g) ? "" : "checked"}><span class="sys-chip" style="background:hsl(${g.hue},55%,45%)"></span>GRP ${g.g}${g.name ? " – " + this.esc(g.name.replace(/^Eingabe\s*/i, "")) : ""} (${g.n})</label>`).join(" ");
     this.$("sys-gruppen").querySelectorAll("input").forEach(i => i.addEventListener("change", () => { const g = Number(i.dataset.g); if (i.checked) this.hidden.delete(g); else this.hidden.add(g); this.draw(); }));
     this.draw();

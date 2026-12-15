@@ -451,3 +451,7 @@ body[data-modul="start"] .kopf-verlauf { display: none; }
 
 /* Eingabespalte unterhalb der fixierten Kopfzeile */
 .seite > .eingabe { top: 4.2rem; max-height: calc(100vh - 4.8rem); }
+
+/* Variablensuche */
+.qs-varsuche{display:block;margin:.35rem 0;padding:.2rem .5rem;font-size:.8rem;border:1px solid #cbd5e1;border-radius:6px;width:14rem;max-width:100%;box-sizing:border-box}
+.qs-keintreffer{margin:.3rem .5rem;font-size:.8rem;color:#6b7280}
