@@ -48,7 +48,7 @@ class QuerschnittSeite {
       const line=this.strip(line0);
       if(!this.on()&&/^\s*(?:\$+|\/\/+)\s*STO\s*#/i.test(line0)){const cm=line0.match(/STO\s*(#[\wäöüÄÖÜ]+)/i);if(cm&&!(cm[1].toLowerCase() in commented))commented[cm[1].toLowerCase()]=i+1;}
       const re=/STO\s*(#[\wäöüÄÖÜ]+)[ \t]+((?:(?!\b(?:STO|PRT)\s*#)[^\n])+)/gi; let m;
-      while((m=re.exec(line))){const ex=m[2].trim();if(ex)const cmt=line0.replace(/^\s*(?:\$+|\/\/+)\s*/,'').match(/(?:\$|\/\/)(.*)$/);const um=cmt&&cmt[1].match(/\[([^\]]*)\]/);defs.push({name:m[1].toLowerCase(),expr:this.lc(ex),line:i+1,unit:um?um[1].trim():''});}
+      while((m=re.exec(line))){const ex=m[2].trim();if(ex){const cmt=line0.replace(/^\s*(?:\$+|\/\/+)\s*/,'').match(/(?:\$|\/\/)(.*)$/);const um=cmt&&cmt[1].match(/\[([^\]]*)\]/);defs.push({name:m[1].toLowerCase(),expr:this.lc(ex),line:i+1,unit:um?um[1].trim():''});}}
     });
     // Reihenfolge ist egal: letzte Definition gilt; Selbstbezug (STO#a #a) nutzt den vorherigen Wert.
     const raw={}, first={}, count={}, units={};
