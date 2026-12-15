@@ -13,14 +13,15 @@
 </head>
 <body>
   <header>
-    <h1><a href="#modellierung" id="home" title="Zum Widerlager">Sofistik-Modellierung</a></h1>
-    <nav class="hauptnav" id="hauptnav">
-      <a href="#modellierung" data-bereich="modellierung">Widerlager</a>
-      <a href="#rahmen" data-bereich="rahmen">Rahmen</a>
-      <a href="#aqua" data-bereich="aqua">Material (AQUA)</a>
-      <a href="#sofistik" data-bereich="sofistik">SOFiSTiK-Auswertungen</a>
-      <a href="#querschnitte" data-bereich="querschnitte">Querschnitte</a>
-      <a href="#system" data-bereich="system">System (3D)</a>
+    <h1><a href="#start" id="home" title="Zur Startseite"><span class="logo">S</span><span class="logo-text">Sofistik<small>Brückenbau-Werkzeuge</small></span></a></h1>
+    <span id="bereich-titel" class="bereich-titel"></span>
+    <nav class="hauptnav" id="hauptnav" aria-label="Seiten des Moduls">
+      <a href="#modellierung" data-bereich="modellierung" data-modul="generierung">Widerlager</a>
+      <a href="#rahmen" data-bereich="rahmen" data-modul="generierung">Rahmen</a>
+      <a href="#aqua" data-bereich="aqua" data-modul="generierung">Material (AQUA)</a>
+      <a href="#querschnitte" data-bereich="querschnitte" data-modul="codeauswertung">Querschnitte</a>
+      <a href="#system" data-bereich="system" data-modul="codeauswertung">System (3D)</a>
+      <a href="#sofistik" data-bereich="sofistik" data-modul="ergebnisse">Verwindung</a>
     </nav>
     <span class="kopf-verlauf" id="kopf-verlauf" hidden>
       <button type="button" id="kopf-undo" title="Rückgängig" aria-label="Rückgängig" disabled>↶</button>
@@ -29,6 +30,37 @@
   </header>
 
   <main>
+    <!-- ===== Startseite ===== -->
+    <section id="tab-start" class="seite start">
+      <div class="start-kopf">
+        <h2>Willkommen</h2>
+        <p>Wähle ein Modul. Innerhalb eines Moduls wechselst du oben über die Reiter zwischen den Seiten; über das Logo kommst du jederzeit zurück.</p>
+      </div>
+      <div class="karten">
+        <a class="karte" href="#modellierung" data-modul="generierung">
+          <span class="karte-icon" aria-hidden="true">&#9638;</span>
+          <h3>Modellcodegenerierung</h3>
+          <p class="karte-sub">SOFiSTiK-Code aus Parametern erzeugen</p>
+          <ul><li>Widerlager parametrisch</li><li>Rahmenbauwerk parametrisch</li><li>Materialdefinition (AQUA)</li></ul>
+          <span class="los">Öffnen &rarr;</span>
+        </a>
+        <a class="karte" href="#querschnitte" data-modul="codeauswertung">
+          <span class="karte-icon" aria-hidden="true">&#9651;</span>
+          <h3>Modellcodeauswertung</h3>
+          <p class="karte-sub">Vorhandenen Code prüfen und darstellen</p>
+          <ul><li>Querschnitte maßstäblich und vermaßt</li><li>System als interaktives 3D-Modell</li><li>Variablenprüfung (STO/LET)</li></ul>
+          <span class="los">Öffnen &rarr;</span>
+        </a>
+        <a class="karte" href="#sofistik" data-modul="ergebnisse">
+          <span class="karte-icon" aria-hidden="true">&#9644;</span>
+          <h3>Ergebnisauswertung</h3>
+          <p class="karte-sub">SOFiSTiK-Ergebnisse auswerten</p>
+          <ul><li>Verwindungsauswertung nach Lastfall</li><li class="bald">Verformungsauswertung <em>in Vorbereitung</em></li></ul>
+          <span class="los">Öffnen &rarr;</span>
+        </a>
+      </div>
+    </section>
+
     <!-- ===== Modellierung: Widerlager ===== -->
     <section id="tab-modellierung" class="seite">
       <div class="eingabe">
@@ -338,16 +370,18 @@
       <div class="eingabe">
         <h2>SOFiSTiK-Querschnitte</h2>
         <p class="hinweis">Zuerst Variablendefinitionen (STO), danach Querschnittsblöcke einfügen. Die Erkennung aktualisiert sich beim Tippen.</p>
+        <details class="qs-eingabe" id="det-qs-variablen" open><summary>1. Variablen / STO-Definitionen</summary>
         <label class="qs-datengruppe" for="qs-variablen">
-          <span class="qs-datentitel">1. Variablen / STO-Definitionen</span>
           <span class="hinweis">Beispiel: <code>STO#h_HT 1500</code> oder <code>STO#h_HTV #h_HT</code></span>
           <textarea id="qs-variablen" rows="12" spellcheck="false" placeholder="$ Maße Hauptträger&#10;STO#h_HT 1500 $ Höhe [mm]&#10;STO#b_HT 460 $ Breite [mm]&#10;STO#wkl_HT 77.6 $ Stegneigung [°]"></textarea>
         </label>
+        </details>
+        <details class="qs-eingabe" id="det-qs-code" open><summary>2. Querschnitts-Code</summary>
         <label class="qs-datengruppe" for="qs-code">
-          <span class="qs-datentitel">2. Querschnitts-Code</span>
           <span class="hinweis">SOFiSTiK-Blöcke mit <code>!*!Label</code>, <code>QNR</code> und <code>BLEC</code> einfügen.</span>
           <textarea id="qs-code" rows="18" spellcheck="false" placeholder="!*!Label QS 1: Beispiel&#10;QNR 1 MNR 2 ZM 0 YM 0 BTYP BEAM BEZ &quot;Beispiel&quot;&#10;BLEC '0100' YA 0 ZA 0 YE 1000 ZE 0 D 20 MNR 1"></textarea>
         </label>
+        </details>
         <p><button type="button" class="knopf" id="qs-leeren">Eingaben leeren</button></p>
         <p class="hinweis">Querschnittskoordinaten und Plattendicken werden als mm interpretiert. `YM` und `ZM` verschieben den Querschnitt relativ zum Ursprung. Die Darstellung ist eine geometrische Vorschau, kein SOFiSTiK-Nachweis.</p>
       </div>
@@ -371,10 +405,11 @@
       <div class="eingabe">
         <h2>SOFiMSHC-System</h2>
         <p class="hinweis">Systemeingabe einfügen (SPT, SLN, STO/LET, LOOP, IF). Variablen aus dem Variablenfeld des Reiters „Querschnitte“ gelten hier mit; Querschnitte (QNR) werden von dort übernommen. Eine Anweisung pro Zeile.</p>
+        <details class="qs-eingabe" id="det-sys-code" open><summary>Systemcode</summary>
         <label class="qs-datengruppe" for="sys-code">
-          <span class="qs-datentitel">Systemcode</span>
           <textarea id="sys-code" rows="30" spellcheck="false" placeholder="+PROG SOFIMSHC urs:4&#10;SPT 1 X 0 Y 0 Z 0 FIX PP&#10;SPT 2 X #LST Y 0 Z 0&#10;SLN NR 1001 STYP 'B' GRP 10 QNR 1 DRX 0 0 1 SLNB X1 0 0 0 X2 #LST 0 0"></textarea>
         </label>
+        </details>
         <p><button type="button" class="knopf" id="sys-leeren">Eingaben leeren</button></p>
       </div>
       <div class="ergebnisse">
@@ -406,5 +441,10 @@
   <script src="querschnitte.js"></script>
   <script src="system3d.js"></script>
   <script src="app.js"></script>
+<script>
+(function(){document.querySelectorAll("details.qs-eingabe").forEach(function(d){var k="eingabe-offen:"+d.id;
+try{var v=localStorage.getItem(k);if(v==="0")d.open=false;}catch(e){}
+d.addEventListener("toggle",function(){try{localStorage.setItem(k,d.open?"1":"0");}catch(e){}});});})();
+</script>
 </body>
 </html>

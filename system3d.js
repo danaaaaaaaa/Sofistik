@@ -39,6 +39,7 @@ class SystemSeite {
     this.cv.addEventListener("pointerup", end); this.cv.addEventListener("pointercancel", end);
     this.cv.addEventListener("wheel", e => { e.preventDefault(); this.cam.zoom = Math.max(0.1, Math.min(200, this.cam.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); this.draw(); }, { passive: false });
     window.addEventListener("resize", () => this.draw());
+    if (window.ResizeObserver) { let l = ""; new ResizeObserver(() => { const r = this.cv.getBoundingClientRect(), k = Math.round(r.width) + "x" + Math.round(r.height); if (r.width > 0 && k !== l) { l = k; this.draw(); } }).observe(this.cv); }
     this.update();
   }
   save() { try { localStorage.setItem(this.KEY, JSON.stringify({ code: this.code.value, ak: this.cb.ak.checked, ext: this.cb.ext.checked, ach: this.cb.achsen.checked, pts: this.cb.pts.checked })); } catch (e) {} }

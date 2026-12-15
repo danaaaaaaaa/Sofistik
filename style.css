@@ -394,3 +394,60 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 #sys-gruppen { display:flex; flex-wrap:wrap; gap:.3rem .9rem; font-size:.8rem; flex:1; }
 .sys-grp { display:inline-flex; align-items:center; gap:.3rem; }
 .sys-chip { display:inline-block; width:.8rem; height:.8rem; border-radius:2px; }
+
+details.qs-eingabe{margin:.6rem 0;border:1px solid #d5d9de;border-radius:6px;background:#fafbfc}
+details.qs-eingabe>summary{cursor:pointer;padding:.45rem .7rem;font-weight:600;font-size:.95rem;color:#333;user-select:none}
+details.qs-eingabe[open]>summary{border-bottom:1px solid #e3e6ea}
+details.qs-eingabe>label.qs-datengruppe{display:block;padding:.5rem .7rem .7rem;margin:0}
+
+/* Variablentabelle: nur so breit wie nötig */
+.qs-vartabelle-wrap { display: inline-block; max-width: 100%; vertical-align: top; }
+.qs-vartabelle { width: auto; }
+.qs-vartabelle td, .qs-vartabelle th { white-space: nowrap; }
+.qs-vartabelle td.def { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; }
+
+
+/* ================= Gesamtdesign (Startseite, Kopfzeile, Karten) ================= */
+:root { --blau: #1f4e79; --blau-dunkel: #153a5c; --akzent: #e08a1e; --grau: #f4f6f8; --rand: #d6dbe1; --schatten: 0 1px 3px rgba(20,40,60,.12), 0 4px 14px rgba(20,40,60,.06); }
+body { background: #eef1f5; }
+header { background: linear-gradient(135deg, var(--blau-dunkel), var(--blau)); box-shadow: 0 2px 8px rgba(0,0,0,.18); position: sticky; top: 0; z-index: 50; gap: .6rem 1.2rem; }
+header h1 a { display: flex; align-items: center; gap: .6rem; color: #fff; text-decoration: none; }
+.logo { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 8px; background: var(--akzent); color: #fff; font-weight: 800; font-size: 1.15rem; }
+.logo-text { display: flex; flex-direction: column; line-height: 1.1; font-weight: 700; }
+.logo-text small { font-weight: 400; font-size: .68rem; opacity: .75; }
+.bereich-titel { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; opacity: .8; padding-left: 1.2rem; border-left: 1px solid rgba(255,255,255,.3); }
+.bereich-titel:empty { display: none; }
+.hauptnav { gap: .25rem; }
+.hauptnav a[hidden] { display: none; }
+.hauptnav a { border: 0; border-radius: 6px; padding: .4rem .8rem; font-size: .88rem; color: rgba(255,255,255,.85); }
+.hauptnav a.aktiv { background: #fff; color: var(--blau); font-weight: 600; }
+body[data-modul="start"] .kopf-verlauf { display: none; }
+
+/* Inhaltsseiten als helle Karte auf grauem Grund */
+.seite.aktiv:not(.start) { background: #fff; margin: .8rem auto; max-width: 1800px; width: calc(100% - 1.6rem); border-radius: 12px; box-shadow: var(--schatten); }
+
+/* Startseite */
+.seite.start.aktiv { display: block; max-width: 1100px; margin: 0 auto; padding: 2.2rem 1.2rem 3rem; background: none; box-shadow: none; }
+.start-kopf h2 { font-size: 1.7rem; border: 0; margin: 0 0 .4rem; color: var(--blau-dunkel); }
+.start-kopf p { margin: 0 0 1.6rem; color: #555; max-width: 60ch; }
+.karten { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; margin: 0; }
+.karte { display: flex; flex-direction: column; padding: 1.4rem 1.3rem 1.2rem; background: #fff; border: 1px solid var(--rand); border-top: 5px solid var(--blau);
+  border-left: 1px solid var(--rand); border-radius: 12px; box-shadow: var(--schatten); color: #222; text-decoration: none; transition: transform .15s, box-shadow .15s, border-color .15s; }
+.karte:nth-child(2) { border-top-color: #2e8b8b; }
+.karte:nth-child(3) { border-top-color: var(--akzent); }
+.karte:hover, .karte:focus-visible { background: #fff; transform: translateY(-3px); box-shadow: 0 8px 24px rgba(20,40,60,.18); outline: none; }
+.karte-icon { display: inline-flex; align-items: center; justify-content: center; width: 2.8rem; height: 2.8rem; border-radius: 10px; background: #e6eef6; color: var(--blau); font-size: 1.5rem; margin-bottom: .8rem; }
+.karte:nth-child(2) .karte-icon { background: #e1f1f1; color: #2e8b8b; }
+.karte:nth-child(3) .karte-icon { background: #fbeedb; color: #b86a0a; }
+.karte h3 { margin: 0 0 .2rem; font-size: 1.15rem; color: var(--blau-dunkel); }
+.karte-sub { margin: 0 0 .8rem; font-size: .88rem; color: #666; }
+.karte ul { margin: 0 0 1rem; padding-left: 1.1rem; font-size: .88rem; color: #333; flex: 1; }
+.karte li { margin: .2rem 0; }
+.karte li.bald { color: #888; }
+.karte li.bald em { font-size: .72rem; font-style: normal; background: #eee; border-radius: 10px; padding: .05rem .45rem; margin-left: .3rem; }
+.karte .los { color: var(--blau); font-weight: 600; font-size: .92rem; }
+.karte:hover .los { text-decoration: underline; }
+@media (max-width: 900px) { .karten { grid-template-columns: 1fr; } .bereich-titel { border: 0; padding: 0; } .seite.aktiv:not(.start) { width: 100%; margin: 0; border-radius: 0; } }
+
+/* Eingabespalte unterhalb der fixierten Kopfzeile */
+.seite > .eingabe { top: 4.2rem; max-height: calc(100vh - 4.8rem); }

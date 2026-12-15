@@ -19,23 +19,29 @@ function canvasVorbereiten(cv) {
 }
 
 /** Bereiche: Titel und zugehörige Seite (Sektion im HTML). */
+const MODULE = {
+  generierung: "Modellcodegenerierung",
+  codeauswertung: "Modellcodeauswertung",
+  ergebnisse: "Ergebnisauswertung",
+};
 const BEREICHE = {
-  modellierung: { titel: "Widerlager", sektion: "modellierung" },
-  rahmen: { titel: "Rahmen", sektion: "rahmen" },
-  aqua: { titel: "Material (AQUA)", sektion: "aqua" },
-  sofistik: { titel: "SOFiSTiK-Auswertungen", sektion: "sofistik" },
-  querschnitte: { titel: "Querschnitte", sektion: "querschnitte" },
-  system: { titel: "System (3D)", sektion: "system" },
+  start: { titel: "Start", sektion: "start", modul: null },
+  modellierung: { titel: "Widerlager", sektion: "modellierung", modul: "generierung" },
+  rahmen: { titel: "Rahmen", sektion: "rahmen", modul: "generierung" },
+  aqua: { titel: "Material (AQUA)", sektion: "aqua", modul: "generierung" },
+  querschnitte: { titel: "Querschnitte", sektion: "querschnitte", modul: "codeauswertung" },
+  system: { titel: "System (3D)", sektion: "system", modul: "codeauswertung" },
+  sofistik: { titel: "Verwindung", sektion: "sofistik", modul: "ergebnisse" },
 };
 
 class App {
   constructor() {
     Kopfleiste.init();
     Sichtbarkeit.init();
-    this.seiten = { modellierung: new ModellierungSeite(), rahmen: new RahmenSeite(), aqua: new AquaSeite(), sofistik: { zeige() {} }, querschnitte: new QuerschnittSeite(), system: new SystemSeite() };
+    this.seiten = { modellierung: new ModellierungSeite(), rahmen: new RahmenSeite(), aqua: new AquaSeite(), sofistik: { zeige() {} }, start: { zeige() {} }, querschnitte: new QuerschnittSeite(), system: new SystemSeite() };
     this.info = new InfoPanel();
     // verschiebbare Spaltentrenner zwischen Eingabe und Ergebnissen
-    document.querySelectorAll("section.seite").forEach(sec => new Spaltentrenner(sec));
+    document.querySelectorAll("section.seite:not(.start)").forEach(sec => new Spaltentrenner(sec));
     window.addEventListener("hashchange", () => this.ausAdresse());
     this.ausAdresse();
   }
@@ -43,12 +49,19 @@ class App {
   /** Bereich aus dem URL-Fragment lesen und anzeigen (Standard: Widerlager). */
   ausAdresse() {
     let name = location.hash.replace("#", "");
-    if (!BEREICHE[name]) name = "modellierung";
+    if (!BEREICHE[name]) name = "start";
     const b = BEREICHE[name];
     Kopfleiste.setze(null);                                   // Seite setzt ihren Verlauf in zeige() wieder
     document.querySelectorAll(".seite").forEach(s => s.classList.toggle("aktiv", s.id === "tab-" + b.sektion));
-    document.getElementById("bereich-titel").textContent = "› " + b.titel;
-    document.title = `${b.titel} – Sofistik-Modellierung`;
+    // Navigation: nur die Reiter des aktiven Moduls zeigen, aktuelle Seite markieren
+    document.querySelectorAll("#hauptnav a").forEach(a => {
+      a.hidden = !b.modul || a.dataset.modul !== b.modul;
+      a.classList.toggle("aktiv", a.dataset.bereich === name);
+    });
+    const kopf = document.getElementById("bereich-titel");
+    if (kopf) kopf.textContent = b.modul ? MODULE[b.modul] : "";
+    document.body.dataset.modul = b.modul || "start";
+    document.title = b.modul ? `${b.titel} – ${MODULE[b.modul]} – Sofistik` : "Sofistik – Brückenbau-Werkzeuge";
     window.scrollTo(0, 0);
     this.seiten[name].zeige();                                // Zeichenflächen sind erst jetzt sichtbar
   }
