@@ -20,6 +20,7 @@
       <a href="#aqua" data-bereich="aqua">Material (AQUA)</a>
       <a href="#sofistik" data-bereich="sofistik">SOFiSTiK-Auswertungen</a>
       <a href="#querschnitte" data-bereich="querschnitte">Querschnitte</a>
+      <a href="#system" data-bereich="system">System (3D)</a>
     </nav>
     <span class="kopf-verlauf" id="kopf-verlauf" hidden>
       <button type="button" id="kopf-undo" title="Rückgängig" aria-label="Rückgängig" disabled>↶</button>
@@ -365,6 +366,32 @@
       </div>
     </section>
 
+    <!-- ===== SOFiMSHC-System (3D) ===== -->
+    <section id="tab-system" class="seite sofistik-querschnitte">
+      <div class="eingabe">
+        <h2>SOFiMSHC-System</h2>
+        <p class="hinweis">Systemeingabe einfügen (SPT, SLN, STO/LET, LOOP, IF). Variablen aus dem Variablenfeld des Reiters „Querschnitte“ gelten hier mit; Querschnitte (QNR) werden von dort übernommen. Eine Anweisung pro Zeile.</p>
+        <label class="qs-datengruppe" for="sys-code">
+          <span class="qs-datentitel">Systemcode</span>
+          <textarea id="sys-code" rows="30" spellcheck="false" placeholder="+PROG SOFIMSHC urs:4&#10;SPT 1 X 0 Y 0 Z 0 FIX PP&#10;SPT 2 X #LST Y 0 Z 0&#10;SLN NR 1001 STYP 'B' GRP 10 QNR 1 DRX 0 0 1 SLNB X1 0 0 0 X2 #LST 0 0"></textarea>
+        </label>
+        <p><button type="button" class="knopf" id="sys-leeren">Eingaben leeren</button></p>
+      </div>
+      <div class="ergebnisse">
+        <h2>3D-Modell</h2>
+        <div id="sys-status" class="ergebnis" aria-live="polite">Noch keine Eingaben.</div>
+        <div id="sys-fehler" class="qs-fehler" role="alert"></div>
+        <div id="sys-hinweise"></div>
+        <div id="sys-variablen"></div>
+        <div class="qs-grafkopf">
+          <div id="sys-gruppen"></div>
+          <button type="button" class="knopf" id="sys-reset">Ansicht zurücksetzen</button>
+        </div>
+        <canvas id="sys-canvas" aria-label="Interaktive 3D-Ansicht des Systems"></canvas>
+        <p class="hinweis">Ziehen: drehen · Shift+Ziehen oder rechte Maustaste: verschieben · Mausrad: zoomen · Doppelklick: zurücksetzen. Globale Z-Achse zeigt nach unten.</p>
+      </div>
+    </section>
+
   </main>
 
   <script src="util.js"></script>
@@ -377,6 +404,7 @@
   <script src="aqua.js"></script>
   <script src="sofistik.js"></script>
   <script src="querschnitte.js"></script>
+  <script src="system3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

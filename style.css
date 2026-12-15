@@ -389,3 +389,8 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .qs-hinweise ul { margin: .2rem 0 0; padding-left: 1.1rem; }
 
 .qs-vartabelle td.einheit{color:#667;white-space:nowrap;text-align:center}
+
+#sys-canvas { width:100%; height: min(70vh, 760px); min-height: 380px; cursor: grab; background:#f4f6f8; touch-action:none; }
+#sys-gruppen { display:flex; flex-wrap:wrap; gap:.3rem .9rem; font-size:.8rem; flex:1; }
+.sys-grp { display:inline-flex; align-items:center; gap:.3rem; }
+.sys-chip { display:inline-block; width:.8rem; height:.8rem; border-radius:2px; }

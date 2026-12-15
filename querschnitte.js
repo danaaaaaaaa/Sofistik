@@ -3,7 +3,7 @@
 /** Einfache SOFiSTiK-STO- und BLEC-Vorschau, ohne eval oder externe Bibliotheken. */
 class QuerschnittSeite {
   constructor() {
-    this.$ = id => document.getElementById(id);
+    this.$ = id => document.getElementById(id); window.qsSeite = this;
     const lp=this.$("qs-leeren").parentElement;lp.insertAdjacentHTML("beforebegin",'<p class="qs-schalter"><label><input type="checkbox" id="qs-auskomm"> Auskommentiertes ($, //) ebenfalls berücksichtigen</label> &nbsp; <label><input type="checkbox" id="qs-dicke" checked> Bleche mit Dicke darstellen (aus: nur Achsen)</label></p>');
     this.auskomm=this.$("qs-auskomm"); this.dicke=this.$("qs-dicke"); this.vars = this.$("qs-variablen"); this.code = this.$("qs-code"); this.canvas = this.$("qs-canvas");
     this.ctx = this.canvas.getContext("2d"); this.sections = []; this.view = { scale: 1, dx: 0, dy: 0 }; this.drag = null;
