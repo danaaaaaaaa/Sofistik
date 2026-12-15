@@ -4,11 +4,11 @@
 class QuerschnittSeite {
   constructor() {
     this.$ = id => document.getElementById(id);
-    const lp=this.$("qs-leeren").parentElement;lp.insertAdjacentHTML("beforebegin",'<p class="qs-schalter"><label><input type="checkbox" id="qs-auskomm"> Auskommentiertes ($, //) ebenfalls berücksichtigen</label></p>');
-    this.auskomm=this.$("qs-auskomm"); this.vars = this.$("qs-variablen"); this.code = this.$("qs-code"); this.canvas = this.$("qs-canvas");
+    const lp=this.$("qs-leeren").parentElement;lp.insertAdjacentHTML("beforebegin",'<p class="qs-schalter"><label><input type="checkbox" id="qs-auskomm"> Auskommentiertes ($, //) ebenfalls berücksichtigen</label> &nbsp; <label><input type="checkbox" id="qs-dicke" checked> Bleche mit Dicke darstellen (aus: nur Achsen)</label></p>');
+    this.auskomm=this.$("qs-auskomm"); this.dicke=this.$("qs-dicke"); this.vars = this.$("qs-variablen"); this.code = this.$("qs-code"); this.canvas = this.$("qs-canvas");
     this.ctx = this.canvas.getContext("2d"); this.sections = []; this.view = { scale: 1, dx: 0, dy: 0 }; this.drag = null;
     this.KEY="sofistik-querschnitte-v1"; this.restore();
-    this.auskomm.addEventListener("change",()=>{this.update();this.save();});
+    this.auskomm.addEventListener("change",()=>{this.update();this.save();}); this.dicke.addEventListener("change",()=>{this.save();this.draw();});
     this.vars.addEventListener("input", () => { this.update(); this.save(); }); this.code.addEventListener("input", () => { this.update(); this.save(); });
     this.$("qs-auswahl").addEventListener("change", () => { this.save(); this.view = { scale: 1, dx: 0, dy: 0 }; this.draw(); this.renderComponents(); });
     this.$("qs-reset").addEventListener("click", () => this.reset());
@@ -19,8 +19,8 @@ class QuerschnittSeite {
     const end=()=>{this.drag=null;this.canvas.style.cursor="grab";}; this.canvas.addEventListener("pointerup",end); this.canvas.addEventListener("pointercancel",end);
     this.canvas.addEventListener("dblclick",()=>this.reset()); window.addEventListener("resize",()=>this.draw()); this.update();
   }
-  save(){try{localStorage.setItem(this.KEY,JSON.stringify({vars:this.vars.value,code:this.code.value,sel:this.$("qs-auswahl").value,ak:this.auskomm.checked}));}catch(e){}}
-  restore(){try{const d=JSON.parse(localStorage.getItem(this.KEY)||"null");if(d){this.vars.value=d.vars||"";this.code.value=d.code||"";this.savedSel=d.sel;this.auskomm.checked=!!d.ak;}}catch(e){}}
+  save(){try{localStorage.setItem(this.KEY,JSON.stringify({vars:this.vars.value,code:this.code.value,sel:this.$("qs-auswahl").value,ak:this.auskomm.checked,dk:this.dicke.checked}));}catch(e){}}
+  restore(){try{const d=JSON.parse(localStorage.getItem(this.KEY)||"null");if(d){this.vars.value=d.vars||"";this.code.value=d.code||"";this.savedSel=d.sel;this.auskomm.checked=!!d.ak;this.dicke.checked=d.dk!==false;}}catch(e){}}
   zeige(){this.draw();this.renderComponents();}
   reset(){this.view={scale:1,dx:0,dy:0};this.draw();}
   number(expr, values, stack=[]) {
@@ -119,13 +119,33 @@ class QuerschnittSeite {
     box.innerHTML=`${hin}<details class="qs-vardetails" open><summary>Variablen (${keys.length})</summary><div class="qs-vartabelle-wrap"><table class="qs-vartabelle"><thead><tr><th>Variable</th><th>Wert</th><th>Einheit</th><th>Definition</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
   }
   current(){return this.sections[Number(this.$("qs-auswahl").value)]||null;}
-  geometry(section){const Y=section.offset.y,Z=section.offset.z;return section.plates.map(p=>{const dy=p.YE-p.YA,dz=p.ZE-p.ZA,L=Math.hypot(dy,dz);if(L<1e-10)throw Error(`QNR ${section.qnr}: BLEC ${p.id} hat keine Länge.`);const ny=-dz/L,nz=dy/L;return {id:p.id,points:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z],[p.YE+Y+ny*p.D,p.ZE+Z+nz*p.D],[p.YA+Y+ny*p.D,p.ZA+Z+nz*p.D]],thickness:p.D};});}
+  geometry(section){const Y=section.offset.y,Z=section.offset.z;return section.plates.map(p=>{const dy=p.YE-p.YA,dz=p.ZE-p.ZA,L=Math.hypot(dy,dz);if(L<1e-10)throw Error(`QNR ${section.qnr}: BLEC ${p.id} hat keine Länge.`);const ny=-dz/L,nz=dy/L;return {id:p.id,points:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z],[p.YE+Y+ny*p.D/2,p.ZE+Z+nz*p.D/2],[p.YA+Y+ny*p.D/2,p.ZA+Z+nz*p.D/2]].map((q,i)=>i<2?[q[0]-ny*p.D/2,q[1]-nz*p.D/2]:q),axis:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z]],thickness:p.D};});}
   draw(){const c=this.canvas,r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=Math.max(r.width,200),h=Math.max(r.height,260);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}const g=this.ctx;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);g.fillStyle="#f4f6f8";g.fillRect(0,0,w,h);const s=this.current();if(!s){g.fillStyle="#667";g.font="14px system-ui";g.textAlign="center";g.fillText("Querschnitt nach Eingabe vollständig erkannter BLEC-Blöcke hier dargestellt",w/2,h/2);return;}
-    let shapes;try{shapes=this.geometry(s);}catch(e){return;}const pts=shapes.flatMap(x=>x.points),minY=Math.min(...pts.map(p=>p[0])),maxY=Math.max(...pts.map(p=>p[0])),minZ=Math.min(...pts.map(p=>p[1])),maxZ=Math.max(...pts.map(p=>p[1]));const pad=55,fit=Math.min((w-2*pad)/Math.max(maxY-minY,1),(h-2*pad)/Math.max(maxZ-minZ,1));const scale=fit*this.view.scale,ox=(w-(maxY-minY)*scale)/2-minY*scale+this.view.dx,oy=(h-(maxZ-minZ)*scale)/2-minZ*scale+this.view.dy;const X=y=>ox+y*scale, Z=z=>oy+z*scale;
+    let shapes;try{shapes=this.geometry(s);}catch(e){return;}const pts=shapes.flatMap(x=>x.points),bY0=Math.min(...pts.map(p=>p[0])),bY1=Math.max(...pts.map(p=>p[0])),bZ0=Math.min(...pts.map(p=>p[1])),bZ1=Math.max(...pts.map(p=>p[1])),minY=Math.min(bY0,0),maxY=Math.max(bY1,0),minZ=Math.min(bZ0,0),maxZ=Math.max(bZ1,0);const pad=95,fit=Math.min((w-2*pad)/Math.max(maxY-minY,1),(h-2*pad)/Math.max(maxZ-minZ,1));const scale=fit*this.view.scale,ox=(w-(maxY-minY)*scale)/2-minY*scale+this.view.dx,oy=(h-(maxZ-minZ)*scale)/2-minZ*scale+this.view.dy;const X=y=>ox+y*scale, Z=z=>oy+z*scale;
     // Light grid at a scale-aware interval.
     const span=Math.max(maxY-minY,maxZ-minZ), step=span>5000?1000:span>1000?200:span>300?50:span>100?20:10;g.strokeStyle="#e0e4e8";g.lineWidth=1;g.beginPath();for(let y=Math.ceil(minY/step)*step;y<=maxY;y+=step){g.moveTo(X(y),0);g.lineTo(X(y),h);}for(let z=Math.ceil(minZ/step)*step;z<=maxZ;z+=step){g.moveTo(0,Z(z));g.lineTo(w,Z(z));}g.stroke();
-    const colors=["#3977a8","#d07b29","#528b63","#8c68a8","#bf5960","#3e9590"];shapes.forEach((sh,i)=>{g.beginPath();sh.points.forEach((p,j)=>j?g.lineTo(X(p[0]),Z(p[1])):g.moveTo(X(p[0]),Z(p[1])));g.closePath();g.fillStyle=colors[i%colors.length];g.globalAlpha=.76;g.fill();g.globalAlpha=1;g.strokeStyle="#163b59";g.lineWidth=1.5;g.stroke();});
-    g.strokeStyle="#333";g.fillStyle="#333";g.lineWidth=1.3;g.beginPath();g.moveTo(pad,h-pad);g.lineTo(pad+40,h-pad);g.moveTo(pad,h-pad);g.lineTo(pad,h-pad+36);g.stroke();g.font="12px system-ui";g.fillText("+Y [mm]",pad+43,h-pad+4);g.fillText("+Z [mm] (nach unten)",pad+6,h-pad+36);g.fillStyle="#444";g.fillText(`${s.label} · QNR ${s.qnr} · YM=${s.offset.y} mm · ZM=${s.offset.z} mm`,12,20);
+    const colors=["#3977a8","#d07b29","#528b63","#8c68a8","#bf5960","#3e9590"];if(this.dicke.checked)shapes.forEach((sh,i)=>{g.beginPath();sh.points.forEach((p,j)=>j?g.lineTo(X(p[0]),Z(p[1])):g.moveTo(X(p[0]),Z(p[1])));g.closePath();g.fillStyle=colors[i%colors.length];g.globalAlpha=.76;g.fill();g.globalAlpha=1;g.strokeStyle="#163b59";g.lineWidth=1.5;g.stroke();});
+    g.save();g.setLineDash([8,5]);g.strokeStyle=this.dicke.checked?"#111":"#163b59";g.lineWidth=this.dicke.checked?1.2:2;shapes.forEach(sh=>{g.beginPath();g.moveTo(X(sh.axis[0][0]),Z(sh.axis[0][1]));g.lineTo(X(sh.axis[1][0]),Z(sh.axis[1][1]));g.stroke();});g.restore();
+    g.strokeStyle="#333";g.fillStyle="#333";g.lineWidth=1.3;g.beginPath();const ax0=w-150,ay0=40;g.moveTo(ax0,ay0);g.lineTo(ax0+40,ay0);g.moveTo(ax0,ay0);g.lineTo(ax0,ay0+36);g.stroke();g.font="12px system-ui";g.textAlign="left";g.fillText("+Y",ax0+44,ay0+4);g.fillText("+Z (nach unten)",ax0+6,ay0+50);g.fillStyle="#444";g.fillText(`${s.label} · QNR ${s.qnr} · YM=${s.offset.y} mm · ZM=${s.offset.z} mm`,12,20);
+    this.drawDims(g,s,shapes,X,Z,bY0,bY1,bZ0,bZ1,w,h);
+    }
+  drawDims(g,s,shapes,X,Z,bY0,bY1,bZ0,bZ1,w,h){
+    const uniq=a=>{const r=[];a.slice().sort((x,y)=>x-y).forEach(v=>{if(!r.length||Math.abs(v-r[r.length-1])>0.01)r.push(v);});return r;};
+    const ys=uniq(shapes.flatMap(sh=>sh.axis.map(q=>q[0]))),zs=uniq(shapes.flatMap(sh=>sh.axis.map(q=>q[1])));
+    g.save();g.strokeStyle="#7a3b00";g.fillStyle="#7a3b00";g.lineWidth=1;g.font="11px system-ui";
+    const tick=(x,y)=>{g.beginPath();g.moveTo(x-4,y+4);g.lineTo(x+4,y-4);g.stroke();};
+    const hDim=(v0,v1,yy,ext0,ext1)=>{if(Math.abs(v1-v0)<0.01)return;g.beginPath();g.moveTo(X(v0),ext0);g.lineTo(X(v0),yy+4);g.moveTo(X(v1),ext1);g.lineTo(X(v1),yy+4);g.moveTo(X(v0),yy);g.lineTo(X(v1),yy);g.stroke();tick(X(v0),yy);tick(X(v1),yy);const t=this.fmt(v1-v0);if(Math.abs(X(v1)-X(v0))>g.measureText(t).width+6){g.textAlign="center";g.fillText(t,(X(v0)+X(v1))/2,yy-4);}};
+    const vDim=(v0,v1,xx,ext0,ext1)=>{if(Math.abs(v1-v0)<0.01)return;g.beginPath();g.moveTo(ext0,Z(v0));g.lineTo(xx+4,Z(v0));g.moveTo(ext1,Z(v1));g.lineTo(xx+4,Z(v1));g.moveTo(xx,Z(v0));g.lineTo(xx,Z(v1));g.stroke();tick(xx,Z(v0));tick(xx,Z(v1));const t=this.fmt(v1-v0);if(Math.abs(Z(v1)-Z(v0))>14){g.save();g.translate(xx-4,(Z(v0)+Z(v1))/2);g.rotate(-Math.PI/2);g.textAlign="center";g.fillText(t,0,0);g.restore();}};
+    const yb=Z(Math.max(bZ1,0))+28,yt=yb+26,xr=X(Math.max(bY1,0))+28,xt=xr+26;
+    for(let i=0;i<ys.length-1;i++)hDim(ys[i],ys[i+1],yb,Z(bZ1),Z(bZ1));
+    hDim(bY0,bY1,yt,Z(bZ1),Z(bZ1));
+    for(let i=0;i<zs.length-1;i++)vDim(zs[i],zs[i+1],xr,X(bY1),X(bY1));
+    vDim(bZ0,bZ1,xt,X(bY1),X(bY1));
+    // Blechdicken
+    g.fillStyle="#333";g.textAlign="left";shapes.forEach(sh=>{const mx=(X(sh.axis[0][0])+X(sh.axis[1][0]))/2,mz=(Z(sh.axis[0][1])+Z(sh.axis[1][1]))/2;g.fillText("t="+this.fmt(sh.thickness),mx+4,mz-5);});
+    // Ursprung
+    const ox=X(0),oz=Z(0);g.strokeStyle="#c00000";g.fillStyle="#c00000";g.lineWidth=1.6;g.setLineDash([]);g.beginPath();g.moveTo(ox-12,oz);g.lineTo(ox+22,oz);g.moveTo(ox,oz-12);g.lineTo(ox,oz+22);g.stroke();g.beginPath();g.arc(ox,oz,4,0,Math.PI*2);g.stroke();g.font="bold 12px system-ui";g.textAlign="left";g.fillText("Ursprung (Y=0, Z=0)",ox+8,oz-8);g.font="11px system-ui";g.fillText("y",ox+24,oz+4);g.fillText("z",ox+3,oz+34);
+    g.restore();
     }
   renderComponents(){const s=this.current(),box=this.$("qs-bauteile");if(!s){box.innerHTML="";return;}try{this.geometry(s);}catch(e){box.innerHTML=`<p class="fehler">${this.escape(e.message)}</p>`;return;}box.innerHTML=`<h3>BLEC-Bauteile</h3><table class="qs-tabelle"><thead><tr><th>BLEC</th><th>YA [mm]</th><th>ZA [mm]</th><th>YE [mm]</th><th>ZE [mm]</th><th>D [mm]</th></tr></thead><tbody>${s.plates.map(p=>`<tr><td>${p.id}</td><td>${this.fmt(p.YA+s.offset.y)}</td><td>${this.fmt(p.ZA+s.offset.z)}</td><td>${this.fmt(p.YE+s.offset.y)}</td><td>${this.fmt(p.ZE+s.offset.z)}</td><td>${this.fmt(p.D)}</td></tr>`).join("")}</tbody></table>`;}
   fmt(x){return Number(x).toLocaleString("de-DE",{maximumFractionDigits:3});}
