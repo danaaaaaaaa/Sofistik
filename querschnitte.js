@@ -4,56 +4,81 @@
 class QuerschnittSeite {
   constructor() {
     this.$ = id => document.getElementById(id);
-    this.vars = this.$("qs-variablen"); this.code = this.$("qs-code"); this.canvas = this.$("qs-canvas");
+    const lp=this.$("qs-leeren").parentElement;lp.insertAdjacentHTML("beforebegin",'<p class="qs-schalter"><label><input type="checkbox" id="qs-auskomm"> Auskommentiertes ($, //) ebenfalls berücksichtigen</label></p>');
+    this.auskomm=this.$("qs-auskomm"); this.vars = this.$("qs-variablen"); this.code = this.$("qs-code"); this.canvas = this.$("qs-canvas");
     this.ctx = this.canvas.getContext("2d"); this.sections = []; this.view = { scale: 1, dx: 0, dy: 0 }; this.drag = null;
-    this.vars.addEventListener("input", () => this.update()); this.code.addEventListener("input", () => this.update());
-    this.$("qs-auswahl").addEventListener("change", () => { this.view = { scale: 1, dx: 0, dy: 0 }; this.draw(); this.renderComponents(); });
+    this.KEY="sofistik-querschnitte-v1"; this.restore();
+    this.auskomm.addEventListener("change",()=>{this.update();this.save();});
+    this.vars.addEventListener("input", () => { this.update(); this.save(); }); this.code.addEventListener("input", () => { this.update(); this.save(); });
+    this.$("qs-auswahl").addEventListener("change", () => { this.save(); this.view = { scale: 1, dx: 0, dy: 0 }; this.draw(); this.renderComponents(); });
     this.$("qs-reset").addEventListener("click", () => this.reset());
-    this.$("qs-leeren").addEventListener("click", () => { this.vars.value = ""; this.code.value = ""; this.update(); });
+    this.$("qs-leeren").addEventListener("click", () => { this.vars.value = ""; this.code.value = ""; this.update(); this.save(); });
     this.canvas.addEventListener("wheel", e => { e.preventDefault(); const r = this.canvas.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top, old=this.view.scale, next=Math.max(.15,Math.min(20,old*Math.exp(-e.deltaY*.001))); this.view.dx=x-(x-this.view.dx)*next/old; this.view.dy=y-(y-this.view.dy)*next/old; this.view.scale=next; this.draw(); }, { passive:false });
     this.canvas.addEventListener("pointerdown", e => { this.canvas.setPointerCapture(e.pointerId); this.drag={x:e.clientX,y:e.clientY,dx:this.view.dx,dy:this.view.dy}; this.canvas.style.cursor="grabbing"; });
     this.canvas.addEventListener("pointermove", e => { if(!this.drag)return; this.view.dx=this.drag.dx+e.clientX-this.drag.x; this.view.dy=this.drag.dy+e.clientY-this.drag.y; this.draw(); });
     const end=()=>{this.drag=null;this.canvas.style.cursor="grab";}; this.canvas.addEventListener("pointerup",end); this.canvas.addEventListener("pointercancel",end);
     this.canvas.addEventListener("dblclick",()=>this.reset()); window.addEventListener("resize",()=>this.draw()); this.update();
   }
-  zeige(){this.draw();this.renderComponents();}
+  save(){try{localStorage.setItem(this.KEY,JSON.stringify({vars:this.vars.value,code:this.code.value,sel:this.$("qs-auswahl").value,ak:this.auskomm.checked}));}catch(e){}}
+  restore(){try{const d=JSON.parse(localStorage.getItem(this.KEY)||"null");if(d){this.vars.value=d.vars||"";this.code.value=d.code||"";this.savedSel=d.sel;this.auskomm.checked=!!d.ak;}}catch(e){}}
   zeige(){this.draw();this.renderComponents();}
   reset(){this.view={scale:1,dx:0,dy:0};this.draw();}
   number(expr, values, stack=[]) {
     const s=String(expr).trim().replace(/,/g,"."); let pos=0;
     const ws=()=>{while(/\s/.test(s[pos]||""))pos++;};
-    const eat=re=>{ws();const m=s.slice(pos).match(re);if(!m)return null;pos+=m[0].length;return m[0];};
+    const eat=re=>{ws();const m=s.slice(pos).match(new RegExp("^(?:"+re.source+")"));if(!m)return null;pos+=m[0].length;return m[0];};
     const primary=()=>{ws();if(eat(/\+/))return primary();if(eat(/-/))return -primary();if(eat(/\(/)){const v=add();if(!eat(/\)/))throw Error(`Klammer fehlt in „${expr}“`);return v;}
       const id=eat(/#[\wäöüÄÖÜ]+/);if(id){if(!(id in values))throw Error(`Variable ${id} fehlt.`);if(stack.includes(id))throw Error(`Zyklische Variablendefinition: ${[...stack,id].join(" → ")}`);return this.number(values[id],values,[...stack,id]);}
-      const fn=eat(/[A-Za-z]+/);if(fn){if(fn.toLowerCase()!=="tan")throw Error(`Nicht unterstützte Funktion ${fn} in „${expr}“`);if(!eat(/\(/))throw Error(`Argument von tan fehlt in „${expr}“`);const a=add();if(!eat(/\)/))throw Error(`Klammer fehlt nach tan in „${expr}“`);return Math.tan(a*Math.PI/180);}
+      const fn=eat(/[A-Za-z]+/);if(fn){const f=fn.toLowerCase(),D=Math.PI/180,F={tan:x=>Math.tan(x*D),sin:x=>Math.sin(x*D),cos:x=>Math.cos(x*D),atan:x=>Math.atan(x)/D,asin:x=>Math.asin(x)/D,acos:x=>Math.acos(x)/D,sqrt:Math.sqrt,abs:Math.abs,div:Math.trunc,int:Math.trunc,exp:Math.exp,ln:Math.log};if(!F[f])throw Error(`Nicht unterstützte Funktion ${fn} in „${expr}“`);if(!eat(/\(/))throw Error(`Argument von ${f} fehlt in „${expr}“`);const a=add();if(!eat(/\)/))throw Error(`Klammer fehlt nach ${f} in „${expr}“`);return F[f](a);}
       const n=eat(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);if(n)return Number(n);throw Error(`Wert „${expr}“ kann nicht ausgewertet werden.`);};
     const mul=()=>{let v=primary();for(;;){if(eat(/\*/))v*=primary();else if(eat(/\//))v/=primary();else return v;}};
     const add=()=>{let v=mul();for(;;){if(eat(/\+/))v+=mul();else if(eat(/-/))v-=mul();else return v;}};
     const v=add();ws();if(pos!==s.length||!Number.isFinite(v))throw Error(`Ungültiger oder nicht endlicher Ausdruck: „${expr}“`);return v;
   }
+  on(){return !!(this.auskomm&&this.auskomm.checked);}
+  KW=/^(?:STO|PRT|QNR|QW|BLEC|NEFF|QB|QUER|!\*!)/i;
+  // Zeile ohne führenden Kommentar; auskommentierte Zeilen nur bei aktivem Schalter und nur wenn danach ein bekannter Befehl folgt.
+  unc(l,mark){const m=l.match(/^\s*(?:\$+|\/\/+)\s*/);if(!m)return l;if(!this.on())return "";const r=l.slice(m[0].length);if(!this.KW.test(r))return "";return (mark&&/^QNR/i.test(r)?"@@AK@@ ":"")+r;}
+  tail(l){return l.replace(/\/\/.*$/,"").replace(/\$.*$/,"");}
+  strip(l,mark){return this.tail(this.unc(l,mark));} // Kommentare: Zeilenanfang $ oder //, Rest nach $ oder //
+  lc(t){return String(t).replace(/#[\wäöüÄÖÜ]+/g,m=>m.toLowerCase());} // Groß-/Kleinschreibung bei Variablennamen egal
   variables(text) {
-    const out={};
-    // STO-Zeilen dürfen Kommentare und mehrere Einträge je Zeile enthalten.
-    for(const line0 of text.split(/\r?\n/)){
-      const line=line0.replace(/\/\/.*$/,"");
-      const re=/STO\s*(#[\wäöüÄÖÜ]+)\s+([^\s$]+)/gi; let m;
-      while((m=re.exec(line)))out[m[1]]=m[2];
+    const defs=[], hints=[], commented={};
+    text.split(/\r?\n/).forEach((line0,i)=>{
+      const line=this.strip(line0);
+      if(!this.on()&&/^\s*(?:\$+|\/\/+)\s*STO\s*#/i.test(line0)){const cm=line0.match(/STO\s*(#[\wäöüÄÖÜ]+)/i);if(cm&&!(cm[1].toLowerCase() in commented))commented[cm[1].toLowerCase()]=i+1;}
+      const re=/STO\s*(#[\wäöüÄÖÜ]+)[ \t]+((?:(?!\b(?:STO|PRT)\s*#)[^\n])+)/gi; let m;
+      while((m=re.exec(line))){const ex=m[2].trim();if(ex)defs.push({name:m[1].toLowerCase(),expr:this.lc(ex),line:i+1});}
+    });
+    // Reihenfolge ist egal: letzte Definition gilt; Selbstbezug (STO#a #a) nutzt den vorherigen Wert.
+    const raw={}, first={}, count={};
+    for(const d of defs){
+      const self=new RegExp(d.name.replace(/[#]/g,"#")+"(?![\\wäöüÄÖÜ])","g");
+      let expr=d.expr;
+      if(self.test(expr)){ if(d.name in raw) expr=expr.replace(self,"("+raw[d.name]+")"); }
+      else if(d.name in raw && raw[d.name]!==expr) hints.push(`${d.name} ist mehrfach definiert (Zeile ${first[d.name]} und ${d.line}); die letzte Definition (Zeile ${d.line}) gilt.`);
+      raw[d.name]=expr; if(!(d.name in first))first[d.name]=d.line; count[d.name]=(count[d.name]||0)+1;
     }
-    const vals={}; for(const key of Object.keys(out)) { try { vals[key]=this.number(out[key],{...vals,...out},[key]); } catch(e){} }
-    return {raw:out,values:vals};
+    for(const d of defs){
+      for(const ref of new Set(d.expr.match(/#[\wäöüÄÖÜ]+/g)||[])){
+        if(ref===d.name)continue;
+        if(ref in first && first[ref]>d.line)hints.push(`${ref} wird in Zeile ${d.line} (bei ${d.name}) verwendet, aber erst in Zeile ${first[ref]} definiert. Die Auswertung funktioniert, die Reihenfolge ist jedoch ungewöhnlich.`);
+      }
+    }
+    const vals={}; for(const key of Object.keys(raw)) { try { vals[key]=this.number(raw[key],raw,[key]); } catch(e){} }
+    return {raw,values:vals,hints:[...new Set(hints)],first,commented};
   }
   parse(text, variables) {
     // Inline-Kommentare bis zum nächsten SOFiSTiK-Befehl überspringen: nützlich, wenn ein kopierter Block keine Zeilenumbrüche enthält.
-    const cleaned=String(text).replace(/\/\/.*?(?=\b(?:QNR|BLEC)\b|!\*!\s*Label|$)/gis, "");
+    const cleaned=this.lc(text);
     // Absichtlich deaktivierte SOFiSTiK-Zeilen beginnen mit $. Entfernen, ohne $!*!Label als aktiven Block zu behandeln.
-    const lines=cleaned.split(/\r?\n/).filter(l=>!/^\s*\$/.test(l));
-    const active=lines.join(" ");
-    const labels=[...active.matchAll(/!\*!Label\s*([^\n!]*?)(?=\s+(?:QNR\s+\d+)|$)/gi)];
+    const active=cleaned.split(/\r?\n/).map(l=>{const u=this.unc(l,true);return /^\s*!\*!/.test(u)?u:this.tail(u);}).join("\n");
     const starts=[...active.matchAll(/\bQNR\s+([^\s]+)/gi)];
     const sections=[];
     starts.forEach((m,i)=>{
       const start=m.index, end=i+1<starts.length?starts[i+1].index:active.length, raw=active.slice(start,end), qnr=m[1];
-      const before=active.slice(0,start), lm=[...before.matchAll(/!\*!Label\s*([^\n]*?)(?=\s+QNR\s+[^\s]+|$)/gi)].pop();
+      const ls=active.lastIndexOf("\n",start-1)+1,isAk=active.slice(ls,start).includes("@@AK@@");
+      const before=active.slice(0,start), lm=[...before.matchAll(/!\*!Label[ \t]*([^\n]*)/gi)].pop();
       const attr={};const keys=["MNR","MBW","ZM","YM","BTYP","BEZ"];
       for(const key of keys){const rx=new RegExp(`\\b${key}\\s+("[^"]*"|'[^']*'|[^\\s]+)`,"i"),mm=raw.match(rx);if(mm)attr[key]=mm[1].replace(/^['"]|['"]$/g,"");}
       const plates=[...raw.matchAll(/\bBLEC\s+(?:'[^']*'|"[^"]*"|[^\s]+)([\s\S]*?)(?=\bBLEC\s+|$)/gi)].map((b,j)=>{
@@ -64,28 +89,34 @@ class QuerschnittSeite {
       });
       if(!plates.length)throw Error(`QNR ${qnr}: Keine BLEC-Bleche gefunden.`);
       const offset={y:attr.YM===undefined?0:this.number(attr.YM,variables),z:attr.ZM===undefined?0:this.number(attr.ZM,variables)};
-      sections.push({qnr,label:lm?lm[1].trim():`Querschnitt ${qnr}`,attr,offset,plates});
+      sections.push({qnr,label:(lm?lm[1].trim():`Querschnitt ${qnr}`)+(isAk?" [auskommentiert]":""),attr,offset,plates});
     });
     return sections;
   }
   update(){
-    const {raw,values}=this.variables(this.vars.value); let errors=[]; this.sections=[];
+    const {raw,values,hints,commented}=this.variables(this.vars.value); let errors=[]; this.sections=[];
     // Fehlende Bezeichner zuerst vollständig melden, selbst wenn der Geometrieparser beim ersten Ausdruck stoppt.
-    const active=this.code.value.replace(/\/\/.*?(?=\b(?:QNR|BLEC)\b|!\*!\s*Label|$)/gis, "").split(/\r?\n/).filter(l=>!/^\s*\$/.test(l)).join("\n");
+    const active=this.lc(this.code.value).split(/\r?\n/).map(l=>{const u=this.unc(l);return /^\s*!\*!/.test(u)?"":this.tail(u);}).join("\n");
     const refs=[...new Set(active.match(/#[\wäöüÄÖÜ]+/g)||[])];
-    for(const ref of refs)if(!(ref in raw))errors.push(`Erforderliche Variable ${ref} ist nicht definiert. Bitte als STO-Definition ergänzen.`);
+    for(const ref of refs)if(!(ref in raw))errors.push(`Erforderliche Variable ${ref} ist nicht definiert. Bitte als STO-Definition ergänzen.`+(ref in commented?` (Sie ist nur auskommentiert definiert, Zeile ${commented[ref]}; Schalter „Auskommentiertes berücksichtigen“ aktivieren oder die Zeile einkommentieren.)`:""));
     for(const ref of refs)if(ref in raw && !(ref in values))errors.push(`Variable ${ref} ist nicht auflösbar; Definition oder abhängige Variablen prüfen.`);
     for(const [k,v] of Object.entries(raw))if(!(k in values) && !refs.includes(k))errors.push(`Variable ${k} ist nicht auflösbar; Definition oder abhängige Variablen prüfen.`);
     try { this.sections=this.parse(this.code.value,values); } catch(e){errors.push(e.message);}
     this.$("qs-status").textContent=this.sections.length?`${this.sections.length} Querschnitt(e) erkannt; ${this.sections.reduce((n,s)=>n+s.plates.length,0)} BLEC-Bleche ausgewertet.`:"Noch keine vollständigen Querschnitte erkannt.";
     this.$("qs-fehler").innerHTML=errors.length?`<strong>Bitte Eingabe prüfen/ergänzen:</strong><ul>${[...new Set(errors)].map(e=>`<li>${this.escape(e)}</li>`).join("")}</ul>`:"";
-    this.renderVariables(values,raw);
+    this.renderVariables(values,raw,hints);
     const sel=this.$("qs-auswahl"), old=sel.value; sel.innerHTML=this.sections.length?this.sections.map((s,i)=>`<option value="${i}">${this.escape(s.label)} (QNR ${this.escape(s.qnr)})</option>`).join(""):"<option value=\"\">Noch kein Querschnitt erkannt</option>";
-    if(this.sections.length){sel.disabled=false;sel.value=this.sections[Number(old)]?old:"0";}else sel.disabled=true;
+    if(this.sections.length){sel.disabled=false;const want=old!==""&&this.sections[Number(old)]?old:(this.savedSel!==undefined&&this.sections[Number(this.savedSel)]?this.savedSel:"0");sel.value=want;this.savedSel=undefined;}else sel.disabled=true;
     this.$("qs-reset").disabled=!this.sections.length; this.draw();this.renderComponents();
   }
   escape(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-  renderVariables(values,raw){const box=this.$("qs-variablenwerte"),keys=Object.keys(raw);if(!keys.length){box.innerHTML="";return;}box.innerHTML=`<h3>Aufgelöste Variablen</h3><div class="qs-variablenliste">${keys.map(k=>`<div class="qs-variable ${k in values?"":"fehlt"}"><code>${this.escape(k)}</code><strong>${k in values?this.escape(Number(values[k]).toLocaleString("de-DE",{maximumFractionDigits:6})):"nicht auflösbar"}</strong><small>STO ${this.escape(raw[k])}</small></div>`).join("")}</div>`;}
+  renderVariables(values,raw,hints=[]){
+    const box=this.$("qs-variablenwerte"),keys=Object.keys(raw);
+    if(!keys.length){box.innerHTML="";return;}
+    const hin=hints.length?`<div class="qs-hinweise"><strong>Hinweis:</strong><ul>${hints.map(h=>`<li>${this.escape(h)}</li>`).join("")}</ul></div>`:"";
+    const rows=keys.map(k=>{const ok=k in values;const isNum=/^[-+]?[\d.,]+$/.test(raw[k]);return `<tr class="${ok?"":"fehlt"}"><td><code>${this.escape(k)}</code></td><td class="zahl">${ok?this.escape(Number(values[k]).toLocaleString("de-DE",{maximumFractionDigits:6})):"nicht auflösbar"}</td><td class="def">${isNum?"":this.escape(raw[k])}</td></tr>`;}).join("");
+    box.innerHTML=`${hin}<details class="qs-vardetails" open><summary>Variablen (${keys.length})</summary><div class="qs-vartabelle-wrap"><table class="qs-vartabelle"><thead><tr><th>Variable</th><th>Wert</th><th>Definition</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+  }
   current(){return this.sections[Number(this.$("qs-auswahl").value)]||null;}
   geometry(section){const Y=section.offset.y,Z=section.offset.z;return section.plates.map(p=>{const dy=p.YE-p.YA,dz=p.ZE-p.ZA,L=Math.hypot(dy,dz);if(L<1e-10)throw Error(`QNR ${section.qnr}: BLEC ${p.id} hat keine Länge.`);const ny=-dz/L,nz=dy/L;return {id:p.id,points:[[p.YA+Y,p.ZA+Z],[p.YE+Y,p.ZE+Z],[p.YE+Y+ny*p.D,p.ZE+Z+nz*p.D],[p.YA+Y+ny*p.D,p.ZA+Z+nz*p.D]],thickness:p.D};});}
   draw(){const c=this.canvas,r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=Math.max(r.width,200),h=Math.max(r.height,260);if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}const g=this.ctx;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);g.fillStyle="#f4f6f8";g.fillRect(0,0,w,h);const s=this.current();if(!s){g.fillStyle="#667";g.font="14px system-ui";g.textAlign="center";g.fillText("Querschnitt nach Eingabe vollständig erkannter BLEC-Blöcke hier dargestellt",w/2,h/2);return;}

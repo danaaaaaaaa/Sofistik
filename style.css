@@ -374,3 +374,16 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .qs-tabelle { margin:.5rem 0 1rem; font-size:.8rem; }
 .qs-tabelle th, .qs-tabelle td { text-align:right; white-space:nowrap; }
 .qs-tabelle th:first-child, .qs-tabelle td:first-child { text-align:left; }
+
+.qs-vardetails { margin: .4rem 0 .8rem; font-size: .8rem; color: #444; }
+.qs-vardetails summary { cursor: pointer; color: #666; font-weight: 600; padding: .15rem 0; }
+.qs-vartabelle-wrap { max-height: 220px; overflow: auto; border: 1px solid #e0e4e8; border-radius: 4px; margin-top: .25rem; }
+.qs-vartabelle { border-collapse: collapse; width: 100%; font-size: .78rem; }
+.qs-vartabelle th { position: sticky; top: 0; background: #f4f6f8; color: #666; font-weight: 600; text-align: left; padding: .2rem .5rem; border-bottom: 1px solid #d0d5db; }
+.qs-vartabelle td { padding: .12rem .5rem; border-bottom: 1px solid #eef0f2; }
+.qs-vartabelle td.zahl { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qs-vartabelle td.def { color: #888; }
+.qs-vartabelle code { color: #1f4e79; }
+.qs-vartabelle tr.fehlt td { background: #fff1f0; color: #a33; }
+.qs-hinweise { background: #f3f7fb; border-left: 3px solid #7fa6c9; color: #335; padding: .3rem .6rem; border-radius: 4px; font-size: .78rem; margin: .4rem 0; }
+.qs-hinweise ul { margin: .2rem 0 0; padding-left: 1.1rem; }
