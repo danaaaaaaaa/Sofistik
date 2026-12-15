@@ -387,3 +387,5 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .qs-vartabelle tr.fehlt td { background: #fff1f0; color: #a33; }
 .qs-hinweise { background: #f3f7fb; border-left: 3px solid #7fa6c9; color: #335; padding: .3rem .6rem; border-radius: 4px; font-size: .78rem; margin: .4rem 0; }
 .qs-hinweise ul { margin: .2rem 0 0; padding-left: 1.1rem; }
+
+.qs-vartabelle td.einheit{color:#667;white-space:nowrap;text-align:center}
