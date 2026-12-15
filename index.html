@@ -19,6 +19,7 @@
       <a href="#rahmen" data-bereich="rahmen">Rahmen</a>
       <a href="#aqua" data-bereich="aqua">Material (AQUA)</a>
       <a href="#sofistik" data-bereich="sofistik">SOFiSTiK-Auswertungen</a>
+      <a href="#querschnitte" data-bereich="querschnitte">Querschnitte</a>
     </nav>
     <span class="kopf-verlauf" id="kopf-verlauf" hidden>
       <button type="button" id="kopf-undo" title="Rückgängig" aria-label="Rückgängig" disabled>↶</button>
@@ -330,6 +331,40 @@
       </div>
     </section>
 
+
+    <!-- ===== SOFiSTiK-Querschnitte ===== -->
+    <section id="tab-querschnitte" class="seite sofistik-querschnitte">
+      <div class="eingabe">
+        <h2>SOFiSTiK-Querschnitte</h2>
+        <p class="hinweis">Zuerst Variablendefinitionen (STO), danach Querschnittsblöcke einfügen. Die Erkennung aktualisiert sich beim Tippen.</p>
+        <label class="qs-datengruppe" for="qs-variablen">
+          <span class="qs-datentitel">1. Variablen / STO-Definitionen</span>
+          <span class="hinweis">Beispiel: <code>STO#h_HT 1500</code> oder <code>STO#h_HTV #h_HT</code></span>
+          <textarea id="qs-variablen" rows="12" spellcheck="false" placeholder="$ Maße Hauptträger&#10;STO#h_HT 1500 $ Höhe [mm]&#10;STO#b_HT 460 $ Breite [mm]&#10;STO#wkl_HT 77.6 $ Stegneigung [°]"></textarea>
+        </label>
+        <label class="qs-datengruppe" for="qs-code">
+          <span class="qs-datentitel">2. Querschnitts-Code</span>
+          <span class="hinweis">SOFiSTiK-Blöcke mit <code>!*!Label</code>, <code>QNR</code> und <code>BLEC</code> einfügen.</span>
+          <textarea id="qs-code" rows="18" spellcheck="false" placeholder="!*!Label QS 1: Beispiel&#10;QNR 1 MNR 2 ZM 0 YM 0 BTYP BEAM BEZ &quot;Beispiel&quot;&#10;BLEC '0100' YA 0 ZA 0 YE 1000 ZE 0 D 20 MNR 1"></textarea>
+        </label>
+        <p><button type="button" class="knopf" id="qs-leeren">Eingaben leeren</button></p>
+        <p class="hinweis">Querschnittskoordinaten und Plattendicken werden als mm interpretiert. `YM` und `ZM` verschieben den Querschnitt relativ zum Ursprung. Die Darstellung ist eine geometrische Vorschau, kein SOFiSTiK-Nachweis.</p>
+      </div>
+      <div class="ergebnisse">
+        <h2>Erkannte Querschnitte</h2>
+        <div id="qs-status" class="ergebnis" aria-live="polite">Noch keine Eingaben.</div>
+        <div id="qs-fehler" class="qs-fehler" role="alert"></div>
+        <div id="qs-variablenwerte"></div>
+        <div class="qs-grafkopf">
+          <label for="qs-auswahl"><span>Querschnitt anzeigen</span><select id="qs-auswahl" disabled><option value="">Noch kein Querschnitt erkannt</option></select></label>
+          <button type="button" class="knopf" id="qs-reset" disabled>Ansicht zurücksetzen</button>
+        </div>
+        <canvas id="qs-canvas" aria-label="Maßstäbliche interaktive Querschnittsansicht"></canvas>
+        <p class="hinweis">Mausrad / Pinch: zoomen · Ziehen: Ansicht verschieben · Doppelklick: zurücksetzen. Gezeichnet werden die einzelnen BLEC-Bleche inklusive Dicke und Lage.</p>
+        <div id="qs-bauteile"></div>
+      </div>
+    </section>
+
   </main>
 
   <script src="util.js"></script>
@@ -341,6 +376,7 @@
   <script src="modellierung.js"></script>
   <script src="aqua.js"></script>
   <script src="sofistik.js"></script>
+  <script src="querschnitte.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

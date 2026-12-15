@@ -349,3 +349,28 @@ pre.code { margin: .4rem 0; padding: .6rem .7rem; border: 1px solid var(--rand);
 .sv-lastfall-massgebend { background: #e7f5eb; font-weight: 700; }
 .sv-lastfall-waehler { display: flex; flex-direction: column; gap: .35rem; max-width: 40rem; margin: .8rem 0; font-weight: 650; }
 .sv-lastfall-waehler select { padding: .5rem; border: 1px solid #8796a5; border-radius: 5px; background: #fff; color: #17212b; font: inherit; }
+
+
+/* ---- SOFiSTiK-Querschnittsvorschau ---- */
+.sofistik-querschnitte.aktiv { grid-template-columns: var(--links, minmax(300px, 430px)) 10px minmax(0, 1fr); }
+@media (max-width: 820px) { .sofistik-querschnitte.aktiv { grid-template-columns: 1fr !important; } }
+.qs-datengruppe { display: flex; flex-direction: column; gap: .3rem; margin: .7rem 0 1rem; }
+.qs-datentitel { font-weight: 650; color: #263746; }
+.qs-datengruppe textarea { min-height: 10rem; }
+#qs-code { min-height: 24rem; }
+#qs-status { margin-bottom: .5rem; }
+.qs-fehler { color: #a31621; background: #fff1f0; border-left: 4px solid #c0392b; padding: .5rem .7rem; border-radius: 4px; margin: .5rem 0; font-size: .88rem; }
+.qs-fehler:empty { display: none; }
+.qs-fehler ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+.qs-variablenliste { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: .35rem; margin-bottom: .7rem; }
+.qs-variable { display: flex; flex-direction: column; background: #f4f6f8; border: 1px solid #d0d5db; border-radius: 6px; padding: .35rem .5rem; min-width: 0; }
+.qs-variable code { color: #1f4e79; font-weight: 650; }
+.qs-variable strong { font-size: 1rem; }
+.qs-variable small { color: #666; overflow-wrap: anywhere; }
+.qs-variable.fehlt { border-color: #c0392b; background: #fff1f0; }
+.qs-grafkopf { display:flex; gap:.6rem; align-items:flex-end; margin:.5rem 0; flex-wrap:wrap; }
+.qs-grafkopf label { flex:1; min-width:220px; }
+#qs-canvas { height: min(62vh, 650px); min-height: 350px; cursor: grab; background:#f4f6f8; }
+.qs-tabelle { margin:.5rem 0 1rem; font-size:.8rem; }
+.qs-tabelle th, .qs-tabelle td { text-align:right; white-space:nowrap; }
+.qs-tabelle th:first-child, .qs-tabelle td:first-child { text-align:left; }
