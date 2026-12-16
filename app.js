@@ -38,11 +38,32 @@ class App {
   constructor() {
     Kopfleiste.init();
     Sichtbarkeit.init();
-    this.seiten = { modellierung: new ModellierungSeite(), rahmen: new RahmenSeite(), aqua: new AquaSeite(), sofistik: { zeige() {} }, start: { zeige() {} }, querschnitte: new QuerschnittSeite(), system: new SystemSeite() };
-    this.info = new InfoPanel();
-    // verschiebbare Spaltentrenner zwischen Eingabe und Ergebnissen
-    document.querySelectorAll("section.seite:not(.start)").forEach(sec => new Spaltentrenner(sec));
+    // Navigation sofort aktivieren: Ein Fehler beim Start eines einzelnen Moduls
+    // darf die Startseite und die übrigen Module nicht unbedienbar machen.
+    this.seiten = { start: { zeige() {} } };
     window.addEventListener("hashchange", () => this.ausAdresse());
+    this.ausAdresse();
+
+    const init = (name, factory) => {
+      try { this.seiten[name] = factory(); }
+      catch (e) {
+        console.error(`Modul „${name}“ konnte nicht initialisiert werden:`, e);
+        this.seiten[name] = { zeige: () => {
+          const box = document.getElementById(name === "system" ? "sys-fehler" : `tab-${name}`);
+          if (box) box.innerHTML = `<div class="qs-fehler"><strong>Dieses Modul konnte nicht gestartet werden.</strong><br>${String(e && e.message || e).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}</div>`;
+        } };
+      }
+    };
+    init("modellierung", () => new ModellierungSeite());
+    init("rahmen", () => new RahmenSeite());
+    init("aqua", () => new AquaSeite());
+    init("sofistik", () => ({ zeige() {} }));
+    init("querschnitte", () => new QuerschnittSeite());
+    init("system", () => new SystemSeite());
+    init("start", () => ({ zeige() {} }));
+    try { this.info = new InfoPanel(); } catch (e) { console.error("InfoPanel konnte nicht initialisiert werden:", e); }
+    // verschiebbare Spaltentrenner zwischen Eingabe und Ergebnissen
+    document.querySelectorAll("section.seite:not(.start)").forEach(sec => { try { new Spaltentrenner(sec); } catch (e) { console.error("Spaltentrenner konnte nicht initialisiert werden:", e); } });
     this.ausAdresse();
   }
 
@@ -63,7 +84,8 @@ class App {
     document.body.dataset.modul = b.modul || "start";
     document.title = b.modul ? `${b.titel} – ${MODULE[b.modul]} – Sofistik` : "Sofistik – Brückenbau-Werkzeuge";
     window.scrollTo(0, 0);
-    this.seiten[name].zeige();                                // Zeichenflächen sind erst jetzt sichtbar
+    const seite = this.seiten[name];
+    if (seite && typeof seite.zeige === "function") seite.zeige(); // Zeichenflächen sind erst jetzt sichtbar
   }
 }
 
