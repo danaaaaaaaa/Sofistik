@@ -9,6 +9,8 @@ class SystemSeite {
   constructor() {
     this.$ = id => document.getElementById(id);
     this.code = this.$("sys-code"); this.cv = this.$("sys-canvas");
+    this.cv.insertAdjacentHTML("beforebegin", '<div class="sys-schritte" id="sys-schritte" aria-label="Schrittweiser Systemaufbau"><button type="button" data-step="prev" title="Vorheriger Schritt" aria-label="Vorheriger Schritt">◀</button><button type="button" data-step="play" title="Aufbau abspielen" aria-label="Aufbau abspielen">▶</button><button type="button" data-step="next" title="Nächster Schritt" aria-label="Nächster Schritt">▶|</button><input type="range" min="0" max="0" value="0" data-step="range" aria-label="Systemaufbauschritt"><span data-step="label">Kein Schrittverlauf</span></div>');
+    this.stepUi = this.$("sys-schritte"); this.stepIndex = 0; this.playTimer = null;
     this.KEY = "sofistik-system-v1";
     const lp = this.$("sys-leeren").parentElement;
     lp.insertAdjacentHTML("beforebegin", '<p class="qs-schalter">' +
@@ -17,8 +19,9 @@ class SystemSeite {
       '<label><input type="checkbox" id="sys-achsen"> Systemachsen</label> &nbsp; ' +
       '<label><input type="checkbox" id="sys-punkte" checked> Punkte / Lager</label> &nbsp; ' +
       '<label><input type="checkbox" id="sys-messen"> Messen (Objektfang)</label> <span id="sys-messinfo" style="font-size:.85em;color:#555"></span></p>');
+    window.qsUmbau({leeren:"sys-leeren",auskomm:"sys-auskomm",canvas:"sys-canvas",info:"sys-messinfo",tools:[{id:"sys-messen",icon:"\u{1F4CF}",title:"Messen (Objektfang)"}]});
     this.cb = { ak: this.$("sys-auskomm"), ext: this.$("sys-ext"), achsen: this.$("sys-achsen"), pts: this.$("sys-punkte") };
-    this.model = null; this.hidden = new Set();
+    this.model = null; this._stepState = { pts: new Map(), slns: [] }; this._stepStateIndex = 0; this.hidden = new Set();
     this.cam = { yaw: -0.6, pitch: 0.5, zoom: 1, px: 0, py: 0 };
     this.ctr = [0, 0, 0]; this.R = 1; this.drag = null;
     this.restore();
@@ -26,9 +29,16 @@ class SystemSeite {
     for (const c of Object.values(this.cb)) c.addEventListener("change", () => { this.save(); this.update(); });
     this.$("sys-leeren").addEventListener("click", () => { this.code.value = ""; this.save(); this.update(); });
     this.$("sys-reset").addEventListener("click", () => this.resetView());
+    this.stepUi.querySelector('[data-step="prev"]').addEventListener("click", () => this.setStep(this.stepIndex - 1));
+    this.stepUi.querySelector('[data-step="next"]').addEventListener("click", () => this.setStep(this.stepIndex + 1));
+    this.stepUi.querySelector('[data-step="range"]').addEventListener("input", e => this.setStep(Number(e.target.value)));
+    this.stepUi.querySelector('[data-step="play"]').addEventListener("click", () => this.togglePlayback());
     this.cv.addEventListener("dblclick", () => this.resetView());
     this.cv.addEventListener("contextmenu", e => e.preventDefault());
-    this.cv.addEventListener("pointerdown", e => { this.cv.setPointerCapture(e.pointerId); this.drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button !== 0 }; });
+    // Verhindert browserseitiges Auto-Scrollen beim Drücken des Mausrads.
+    this.cv.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); }, { passive: false });
+    this.cv.addEventListener("auxclick", e => { if (e.button === 1) e.preventDefault(); });
+    this.cv.addEventListener("pointerdown", e => { if (e.button === 1) e.preventDefault(); this.cv.setPointerCapture(e.pointerId); this.drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button !== 0 }; });
     this.cv.addEventListener("pointermove", e => {
       if (!this.drag) return;
       const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y; this.drag.x = e.clientX; this.drag.y = e.clientY;
@@ -123,7 +133,9 @@ class SystemSeite {
 
   // ---------- Ausführung ----------
   run(code, init) {
-    const V = { ...init }, used = new Set(), M = { pts: new Map(), slns: [], errors: [], infos: [], missing: new Map(), ignored: new Set() };
+    const V = { ...init }, used = new Set(), M = { pts: new Map(), slns: [], errors: [], infos: [], missing: new Map(), ignored: new Set(), timelineCapped: false, timeline: [{ type: "start", line: 0, caption: "Systemstart" }] };
+    const copySln = s => ({ ...s, p1: s.p1 && s.p1.slice(), p2: s.p2 && s.p2.slice(), drx: s.drx && s.drx.slice() });
+    const record = (n, ctx, delta) => { if (M.timeline.length >= 100000) { M.timelineCapped = true; return; } const c = ctx.length ? ` · ${ctx.join(" · ")}` : ""; M.timeline.push({ ...delta, line: n.line, caption: `${n.text}${c}` }); };
     const seen = new Set();
     const err = (line, msg) => {
       const key = line + "|" + msg; if (seen.has(key)) return; seen.add(key);
@@ -146,15 +158,15 @@ class SystemSeite {
       if (map.GRP) s.grp = E(map.GRP.join(""));
       if (map.QNR) { let q = map.QNR.join(""); if (q.startsWith("#")) q = String(E(q)); s.qnr = q; }
     };
-    const exec = list => {
+    const exec = (list, loopContext = []) => {
       for (const n of list) {
         if (++steps > 3000000) throw Error("Zu viele Rechenschritte (Endlosschleife?).");
         try {
           if (n.t === "loop") {
             const m = n.text.match(/^loop\s*(#[\wäöüÄÖÜ]+)\s+(.+)$/i); if (!m) throw Error("LOOP erwartet Laufvariable und Anzahl.");
             const cnt = Math.trunc(E(m[2])); if (cnt > 100000) throw Error("LOOP-Anzahl zu groß.");
-            for (let i = 0; i < cnt; i++) { V[m[1].toLowerCase()] = i; exec(n.body); }
-          } else if (n.t === "if") { exec(E(n.cond) ? n.then : n.other); }
+            for (let i = 0; i < cnt; i++) { V[m[1].toLowerCase()] = i; exec(n.body, loopContext.concat(`${m[1]} = ${i} (${i + 1}/${cnt})`)); }
+          } else if (n.t === "if") { exec(E(n.cond) ? n.then : n.other, loopContext); }
           else {
             const c = n.cmd;
             if (c === "sto" || c === "let") {
@@ -163,15 +175,15 @@ class SystemSeite {
             } else if (c === "spt") {
               const { first, map, bez } = this.kv(n.text, SPTK);
               const nr = E((map.NR || first).join("")), g = k => map[k] ? E(map[k].join("")) : 0;
-              M.pts.set(nr, { nr, x: g("X"), y: g("Y"), z: g("Z"), fix: map.FIX ? map.FIX.join(" ") : "", bez, line: n.line });
+              const q = { nr, x: g("X"), y: g("Y"), z: g("Z"), fix: map.FIX ? map.FIX.join(" ") : "", bez, line: n.line }; M.pts.set(nr, q); record(n, loopContext, { type: "point", value: { ...q } });
             } else if (c === "sln") {
               const { first, map, bez } = this.kv(n.text, SLNK);
               const s = { nr: E((map.NR || first).join("")), grp: 0, qnr: "", drx: [0, 0, 1], p1: null, p2: null, line: n.line, label: n.label, bez };
               applySln(s, map);
               if (!s.p1 || !s.p2) throw Error(`SLN ${s.nr}: Anfangs- und Endpunkt (X1/X2 oder NPA/NPE) fehlen.`);
-              M.slns.push(s); lastSln = s;
+              M.slns.push(s); lastSln = s; record(n, loopContext, { type: "sln", index: M.slns.length - 1, value: copySln(s) });
             } else if (c === "slnb") {
-              if (!lastSln) throw Error("SLNB ohne vorherige SLN."); applySln(lastSln, this.kv(n.text, SLNK).map);
+              if (!lastSln) throw Error("SLNB ohne vorherige SLN."); applySln(lastSln, this.kv(n.text, SLNK).map); record(n, loopContext, { type: "sln", index: M.slns.length - 1, value: copySln(lastSln) });
             } else if (!IGN.has(c)) M.ignored.add(c.toUpperCase());
           }
         } catch (e) { err(n.line, e.message); }
@@ -199,6 +211,7 @@ class SystemSeite {
   }
 
   update() {
+    if (this.playTimer) { clearInterval(this.playTimer); this.playTimer = null; }
     const { map, vals } = this.sections();
     const M = this.run(this.code.value, vals); this.model = M; this.secMap = map;
     const grp = new Map(); for (const s of M.slns) { if (!grp.has(s.grp)) grp.set(s.grp, { n: 0, name: s.label || "" }); grp.get(s.grp).n++; }
@@ -224,9 +237,44 @@ class SystemSeite {
     window.qsVarFilter && window.qsVarFilter(this.$("sys-variablen"));
     this.$("sys-gruppen").innerHTML = this.groups.map(g => `<label class="sys-grp"><input type="checkbox" data-g="${g.g}" ${this.hidden.has(g.g) ? "" : "checked"}><span class="sys-chip" style="background:hsl(${g.hue},55%,45%)"></span>GRP ${g.g}${g.name ? " – " + this.esc(g.name.replace(/^Eingabe\s*/i, "")) : ""} (${g.n})</label>`).join(" ");
     this.$("sys-gruppen").querySelectorAll("input").forEach(i => i.addEventListener("change", () => { const g = Number(i.dataset.g); if (i.checked) this.hidden.delete(g); else this.hidden.add(g); this.draw(); }));
+    this.stepIndex = Math.max(0, M.timeline.length - 1); this._stepState = { pts: new Map(), slns: [] }; this._stepStateIndex = 0; this.refreshStepUi();
     this.draw();
   }
 
+
+  currentModel() {
+    const tl = this.model && this.model.timeline; if (!tl || !tl.length) return this.model;
+    const target = Math.max(0, Math.min(this.stepIndex, tl.length - 1));
+    if (!this._stepState || target < this._stepStateIndex) { this._stepState = { pts: new Map(), slns: [] }; this._stepStateIndex = 0; }
+    for (let i = this._stepStateIndex + 1; i <= target; i++) {
+      const e = tl[i];
+      if (e.type === "point") this._stepState.pts.set(e.value.nr, { ...e.value });
+      else if (e.type === "sln") { const v = e.value, copy = { ...v, p1: v.p1 && v.p1.slice(), p2: v.p2 && v.p2.slice(), drx: v.drx && v.drx.slice() }; if (e.index === this._stepState.slns.length) this._stepState.slns.push(copy); else this._stepState.slns[e.index] = copy; }
+    }
+    this._stepStateIndex = target; return this._stepState;
+  }
+  refreshStepUi() {
+    const tl = this.model && this.model.timeline || [], range = this.stepUi.querySelector('[data-step="range"]'), label = this.stepUi.querySelector('[data-step="label"]'), play = this.stepUi.querySelector('[data-step="play"]');
+    range.max = String(Math.max(0, tl.length - 1)); range.value = String(Math.max(0, Math.min(this.stepIndex, tl.length - 1)));
+    const step = tl[this.stepIndex]; label.textContent = (step ? `${this.stepIndex + 1}/${tl.length} · ${step.line ? `Zeile ${step.line} · ` : ""}${step.caption}` : "Kein Schrittverlauf") + (this.model && this.model.timelineCapped ? " · Verlauf bei 100.000 Schritten begrenzt" : "");
+    this.stepUi.querySelector('[data-step="prev"]').disabled = this.stepIndex <= 0; this.stepUi.querySelector('[data-step="next"]').disabled = this.stepIndex >= tl.length - 1;
+    play.textContent = this.playTimer ? "❚❚" : "▶"; play.title = this.playTimer ? "Wiedergabe anhalten" : "Aufbau abspielen";
+    range.disabled = tl.length <= 1;
+  }
+  setStep(n) {
+    const total = this.model && this.model.timeline ? this.model.timeline.length : 1;
+    this.stepIndex = Math.max(0, Math.min(total - 1, n)); this.refreshStepUi(); this.draw();
+  }
+  togglePlayback() {
+    if (this.playTimer) { clearInterval(this.playTimer); this.playTimer = null; this.refreshStepUi(); return; }
+    if (!this.model || !this.model.timeline || this.model.timeline.length < 2) return;
+    if (this.stepIndex >= this.model.timeline.length - 1) this.setStep(0);
+    this.playTimer = setInterval(() => {
+      if (this.stepIndex >= this.model.timeline.length - 1) { clearInterval(this.playTimer); this.playTimer = null; this.refreshStepUi(); return; }
+      this.setStep(this.stepIndex + 1);
+    }, 500);
+    this.refreshStepUi();
+  }
 
   // ---------- Messen mit Objektfang ----------
   initMessen() {
@@ -294,7 +342,7 @@ class SystemSeite {
   draw() { this.drawBase(); const g = this.cv.getContext("2d"); this.overlay(g); }
   drawBase() {
     this._snap = []; this._v = null;
-    const { g, w: W, h: H } = canvasVorbereiten(this.cv); const M = this.model;
+    const { g, w: W, h: H } = canvasVorbereiten(this.cv); const M = this.currentModel();
     g.fillStyle = "#f4f6f8"; g.fillRect(0, 0, W, H);
     if (!M || (!M.slns.length && !M.pts.size)) { g.fillStyle = "#777"; g.font = "14px sans-serif"; g.fillText("Noch kein System erkannt.", 16, 28); return; }
     const k = 0.5 * Math.min(W * 0.95, H * 1.3) / this.R * this.cam.zoom, hue = new Map(this.groups.map(x => [x.g, x.hue]));
