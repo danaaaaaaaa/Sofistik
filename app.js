@@ -1,5 +1,63 @@
 "use strict";
 
+// Fallback für die gemeinsame Ansichtsfenster-Bedienleiste.
+// querschnitte.js definiert die reguläre Implementierung. Diese Sicherung hält
+// Querschnitts- und Systemmodul jedoch startfähig, falls deren Skriptversion
+// die Hilfsfunktion nicht bereitstellt.
+if (typeof window.qsUmbau !== "function") {
+  window.qsUmbau = function (p) {
+    const $ = id => document.getElementById(id);
+    const btn = $(p.leeren), cv = $(p.canvas);
+    if (!btn || !btn.parentElement || !cv || !cv.parentElement) return;
+    const lp = btn.parentElement;
+    const sch = lp.previousElementSibling;
+    btn.textContent = "Eingabefeld leeren";
+    const row = document.createElement("p");
+    row.className = "qs-schalter qs-eingabeleiste";
+    row.appendChild(btn);
+    row.appendChild(document.createTextNode(" "));
+    const toggle = $(p.auskomm);
+    if (toggle && toggle.parentElement) row.appendChild(toggle.parentElement);
+    lp.parentNode.insertBefore(row, lp);
+    lp.remove();
+    const hidden = document.createElement("div");
+    hidden.style.display = "none";
+    row.appendChild(hidden);
+    const wrap = document.createElement("div");
+    wrap.className = "qs-viewwrap";
+    cv.parentNode.insertBefore(wrap, cv);
+    wrap.appendChild(cv);
+    const bar = document.createElement("div");
+    bar.className = "qs-viewtools";
+    wrap.appendChild(bar);
+    const info = $(p.info);
+    if (info) bar.appendChild(info);
+    const sync = [];
+    for (const tool of (p.tools || [])) {
+      const checkbox = $(tool.id);
+      if (!checkbox || !checkbox.parentElement) continue;
+      hidden.appendChild(checkbox.parentElement);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "qs-viewbtn";
+      button.title = tool.title;
+      button.setAttribute("aria-label", tool.title);
+      button.textContent = tool.icon;
+      const update = () => button.classList.toggle("aktiv", checkbox.checked);
+      button.addEventListener("click", () => {
+        checkbox.checked = !checkbox.checked;
+        checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+        update();
+      });
+      checkbox.addEventListener("change", update);
+      bar.appendChild(button);
+      sync.push(update);
+    }
+    setTimeout(() => sync.forEach(fn => fn()), 0);
+    if (sch && !sch.querySelector("label")) sch.remove();
+  };
+}
+
 /**
  * app.js - Start der Sofistik-Modellierung: Navigation über die Adresse (#modellierung = Widerlager, #rahmen = Rahmen, #aqua = Material).
  * Die Seiten selbst (Widerlager, Rahmen, 3D-Ansicht, SOFiMSHC-Ausgabe) stehen in modellierung.js.
