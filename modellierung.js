@@ -64,11 +64,12 @@ class Schale {
    * @param {number} t Dicke
    * @param {number[]} O Ursprung der Ebene, @param {number[]} eS erste und @param {number[]} eV zweite Achse (Einheitsvektoren)
    * @param {Array<[number,number]>} poly Eckpunkte (s, v) gegen den Uhrzeigersinn
-   * @param {{grund?:boolean, ersatz?:{i:number,N:number[],d:number}}} o grund: Gründungsbauteil (zuerst zeichnen);
-   *   ersatz: Seitenfläche i des Volumens durch die Ebene N·x ≤ d ersetzen (z. B. Anschluss an die Mittelebene des Nachbarn)
+   * @param {{grund?:boolean, ersatz?:{i:number,N:number[],d:number}|Array}} o grund: Gründungsbauteil (zuerst zeichnen);
+   *   ersatz: Seitenfläche i des Volumens durch die Ebene N·x ≤ d ersetzen (z. B. Anschluss an die Mittelebene des Nachbarn,
+   *   schiefwinklige Wandenden); auch als Liste mehrerer Ersatzflächen
    */
   constructor(name, t, O, eS, eV, poly, o = {}) {
-    Object.assign(this, { name, t, O, eS, eV, poly, grund: !!o.grund, ersatz: o.ersatz || null });
+    Object.assign(this, { name, t, O, eS, eV, poly, grund: !!o.grund, ersatz: o.ersatz ? [].concat(o.ersatz) : [] });
     this.n = Vek.cross(eS, eV);
   }
 
@@ -79,12 +80,42 @@ class Schale {
   halbraeume() {
     const hs = [{ N: this.n, d: Vek.dot(this.n, this.O) + this.t / 2 }, { N: Vek.mul(this.n, -1), d: -Vek.dot(this.n, this.O) + this.t / 2 }];
     this.poly.forEach(([s1, v1], i) => {
-      if (this.ersatz && this.ersatz.i === i) { hs.push({ N: this.ersatz.N, d: this.ersatz.d }); return; }
+      const e = this.ersatz.find(x => x.i === i);
+      if (e) { hs.push({ N: e.N, d: e.d }); return; }
       const [s2, v2] = this.poly[(i + 1) % this.poly.length], ds = s2 - s1, dv = v2 - v1, l = Math.hypot(ds, dv) || 1;
       const N = Vek.add(Vek.mul(this.eS, dv / l), this.eV, -ds / l);      // nach außen gerichtete Normale der Kante
       hs.push({ N, d: Vek.dot(N, this.punkt(s1, v1)) });
     });
     return hs;
+  }
+
+  /**
+   * Unter- und Oberseite des Volumenkörpers eines Flächenstücks (poly in s, v): Jede Ecke ist der Schnitt der Deckebene (±t/2)
+   * mit den Seitenebenen der beiden angrenzenden Kanten. Liegt eine Kante auf einem Rand mit Ersatzebene, gilt diese
+   * (schräge Stirnfläche, z. B. Wandende parallel zur Brückenachse); sonst steht die Seitenfläche rechtwinklig zur Mittelfläche.
+   * @returns {{unten:number[][], oben:number[][]}}
+   */
+  ring(poly) {
+    const k = poly.length, nO = Vek.dot(this.n, this.O);
+    const seite = (P, Q) => {
+      for (const e of this.ersatz) {
+        const A = this.poly[e.i], B = this.poly[(e.i + 1) % this.poly.length], ds = B[0] - A[0], dv = B[1] - A[1], l = Math.hypot(ds, dv) || 1;
+        const abst = X => Math.abs((X[0] - A[0]) * dv - (X[1] - A[1]) * ds) / l;
+        if (abst(P) < 1e-7 && abst(Q) < 1e-7) return { N: e.N, d: e.d };
+      }
+      const ds = Q[0] - P[0], dv = Q[1] - P[1], l = Math.hypot(ds, dv) || 1;
+      const N = Vek.add(Vek.mul(this.eS, dv / l), this.eV, -ds / l);
+      return { N, d: Vek.dot(N, this.punkt(P[0], P[1])) };
+    };
+    const ebenen = poly.map((P, i) => seite(P, poly[(i + 1) % k]));
+    const schnitt = (a, b, c) => {                                       // Schnittpunkt dreier Ebenen N·x = d
+      const det = Vek.dot(a.N, Vek.cross(b.N, c.N));
+      if (Math.abs(det) < 1e-9) return null;
+      return Vek.mul(Vek.add(Vek.add(Vek.mul(Vek.cross(b.N, c.N), a.d), Vek.cross(c.N, a.N), b.d), Vek.cross(a.N, b.N), c.d), 1 / det);
+    };
+    const lage = f => poly.map((P, i) => schnitt(ebenen[(i + k - 1) % k], ebenen[i], { N: this.n, d: nO + f * this.t / 2 })
+      || Vek.add(this.punkt(P[0], P[1]), this.n, f * this.t / 2));          // gleichgerichtete Nachbarkanten: rechtwinklig versetzen
+    return { unten: lage(-1), oben: lage(1) };
   }
 
   /** Volumenkörper von `b` geschnitten mit der Ebene dieser Schale als Halbebenen [a, b, c] (a·s + b·v ≤ c); null: kein Schnitt */
@@ -161,7 +192,8 @@ class Bauwerk {
         const gname = tl.ueb ? `${sc.name} Überlappungsbereich` : sc.name;
         flaechen.push({ nr: fnr0 + i, pn: Bauwerk._randpunkte(pts, eckpunkte).map(knotenNr), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + Bauwerk.UEB_OFFSET : grp, t: sc.t });
         if (tl.ueb) aUeb += A; else aFrei += A;
-        koerper.push(Bauwerk._koerper(pts, Tn(sc.n), sc.t, gname, tl.ueb, sc.grund, farbe));
+        const ring = sc.ring(tl.poly);
+        koerper.push(Bauwerk._koerper(pts, ring.unten.map(T), ring.oben.map(T), Tn(sc.n), gname, tl.ueb, sc.grund, farbe));
       });
       nPkt += knoten.length; nFl += flaechen.length;
       bauteile.push({ name: sc.name, t: sc.t, farbe, grp, punkte: knoten, flaechen, aFrei, aUeb });
@@ -196,17 +228,20 @@ class Bauwerk {
     return out.filter((p, i) => !gleich(p, out[(i + out.length - 1) % out.length]));   // aufeinanderfolgende Duplikate entfernen
   }
 
-  /** Volumenkörper eines Flächenstücks: Ring unten (−t/2), Ring oben (+t/2); Flächen mit nach außen zeigender Normale. */
-  static _koerper(pts, n, t, gruppe, ueb, grund, farbe) {
-    const k = pts.length, unten = pts.map(p => Vek.add(p, n, -t / 2)), oben = pts.map(p => Vek.add(p, n, t / 2));
-    const c = [0, 1, 2].map(i => pts.reduce((a, p) => a + p[i], 0) / k);
+  /**
+   * Volumenkörper eines Flächenstücks: Ring unten (−t/2) und oben (+t/2) aus Schale.ring (Seitenflächen ggf. schräg);
+   * Flächen mit nach außen zeigender Normale.
+   */
+  static _koerper(pts, unten, oben, n, gruppe, ueb, grund, farbe) {
+    const k = pts.length, c = [0, 1, 2].map(i => [...unten, ...oben].reduce((a, p) => a + p[i], 0) / (2 * k));
     const flaechen = [{ idx: [...Array(k).keys()], n: Vek.mul(n, -1) }, { idx: [...Array(k).keys()].map(i => i + k), n }];
     pts.forEach((p, i) => {
-      const j = (i + 1) % k, e = Vek.add(pts[j], p, -1);
-      let N = Vek.cross(e, n); const l = Math.hypot(...N);
-      if (l < 1e-9) return;
+      const j = (i + 1) % k, h = Vek.add(oben[i], unten[i], -1);
+      let N = Vek.cross(Vek.add(unten[j], unten[i], -1), h), l = Math.hypot(...N);
+      if (l < 1e-12) { N = Vek.cross(Vek.add(oben[j], oben[i], -1), h); l = Math.hypot(...N); }
+      if (l < 1e-12) return;
       N = Vek.mul(N, 1 / l);
-      const mitte = Vek.add(Vek.mul(Vek.add(p, pts[j]), 0.5), c, -1);
+      const mitte = Vek.add(Vek.mul(Vek.add(unten[i], oben[j]), 0.5), c, -1);
       if (Vek.dot(N, mitte) < 0) N = Vek.mul(N, -1);
       flaechen.push({ idx: [i, j, j + k, i + k], n: N });
     });
@@ -215,6 +250,27 @@ class Bauwerk {
 
   /** Rechteck als Polygon (s, v) gegen den Uhrzeigersinn */
   static rechteck(s0, s1, v0, v1) { return [[s0, v0], [s1, v0], [s1, v1], [s0, v1]]; }
+
+  /**
+   * Maßkette für die 3D-Ansicht anlegen. Die Maßlinie liegt parallel zur Kette, um `reihe` Abstände in Richtung r neben dem
+   * äußersten Punkt (pts und extra); die Hilfslinien beginnen an den Bauteilpunkten.
+   * @param {Array} masse Zielliste, @param {number[][]} pts Punkte entlang der Kette (Modellsystem), @param {number[]} r Versatzrichtung (Einheitsvektor)
+   * @param {string} gruppe "grundriss" | "hoehe" | "bauteil", @param {Array<[string,string|null]>} abschnitte [Bezeichnung, Eingabefeld] je Abschnitt
+   * @param {[string,string|null]|null} gesamt Gesamtmaß in der zweiten Reihe (nur bei mehr als einem Abschnitt), @param {number[][]} extra weitere Punkte für die Lage der Maßlinie
+   */
+  static kette(masse, pts, r, gruppe, abschnitte, gesamt = null, extra = []) {
+    const q = [...pts, ...extra].reduce((best, p) => (Vek.dot(p, r) > Vek.dot(best, r) ? p : best));
+    for (let i = 0; i + 1 < pts.length; i++)
+      masse.push({ typ: "linie", a: pts[i], b: pts[i + 1], q, r, reihe: 1, gruppe, name: abschnitte[i][0], feld: abschnitte[i][1] });
+    if (gesamt && pts.length > 2) masse.push({ typ: "linie", a: pts[0], b: pts[pts.length - 1], q, r, reihe: 2, gruppe, name: gesamt[0], feld: gesamt[1] });
+  }
+
+  /** Maße in Ausgabekoordinaten übertragen (wie die Punkte: X ggf. gespiegelt, Z um zRef verschoben). */
+  static masseAusgeben(masse, flip, zRef) {
+    const T = p => [flip ? -p[0] : p[0], p[1], p[2] + zRef], Tn = n => [flip ? -n[0] : n[0], n[1], n[2]];
+    return masse.map(ms => ms.typ === "winkel" ? { ...ms, c: T(ms.c), e1: Tn(ms.e1), e2: Tn(ms.e2) }
+      : { ...ms, a: T(ms.a), b: T(ms.b), q: T(ms.q), r: Tn(ms.r) });
+  }
 }
 
 /**
@@ -244,9 +300,12 @@ class Widerlager {
   }
 
   static berechne(m) {
-    if (["bpB", "bpD", "bpLv", "bpLh", "wwT", "wwH", "wwB"].some(k => !(m[k] > 0))) return { fehler: "Bodenplatte und Widerlagerwand: alle Maße müssen größer als 0 sein." };
+    const ueber = m.bpModus === "ueberstand";                                    // Bodenplatte aus Überständen über die aufgehenden Bauteile
+    const pflicht = ueber ? ["bpD", "wwT", "wwH", "wwB"] : ["bpB", "bpD", "bpLv", "bpLh", "wwT", "wwH", "wwB"];
+    if (pflicht.some(k => !(m[k] > 0))) return { fehler: "Bodenplatte und Widerlagerwand: alle Maße müssen größer als 0 sein." };
+    if (ueber && !["bpUeS", "bpUeV", "bpUeH"].every(k => m[k] >= 0)) return { fehler: "Bodenplatte: Überstände seitlich, vorne und hinten ≥ 0 eingeben." };
     if (!(m.gamma > 0)) return { fehler: "Wichte des Betons muss größer als 0 sein." };
-    const hinweise = [], dF = m.bpD, tw = m.wwT, hw = m.wwH, bw = m.wwB, B = m.bpB, R = Bauwerk.rechteck;
+    const hinweise = [], info = [], dF = m.bpD, tw = m.wwT, hw = m.wwH, bw = m.wwB, R = Bauwerk.rechteck;
 
     // Schiefwinkligkeit: Drehung des wandbezogenen Systems (u, v, z) in das Modellsystem (x, y, z)
     const alpha = Widerlager.kreuzungswinkelGrad(m);
@@ -255,61 +314,110 @@ class Widerlager {
     const nW = [cp, -sp, 0], qW = [sp, cp, 0];                                   // Wandnormale (zur Hinterfüllung) und Wandachse
     const G = v => [v[0] * nW[0] + v[1] * qW[0], v[0] * nW[1] + v[1] * qW[1], v[2]];  // wandbezogen → Modellsystem
     const neu = (name, t, O, eS, eV, poly, o = {}) => new Schale(name, t, G(O), G(eS), G(eV), poly,
-      { grund: o.grund, ersatz: o.ersatz ? { i: o.ersatz.i, N: G(o.ersatz.N), d: o.ersatz.d } : null });
+      { grund: o.grund, ersatz: o.ersatz ? [].concat(o.ersatz).map(e => ({ i: e.i, N: G(e.N), d: e.d })) : null });
     if (schief && Math.abs(phi) > 45 * Math.PI / 180 + 1e-9) hinweise.push(`Starke Schiefwinkligkeit (Abweichung vom rechten Winkel ${fmt(Math.abs(phi) * 180 / Math.PI, 1)}°) – Geometrie und Anschlüsse prüfen.`);
 
-    const S = [];
-    // Bodenplatte: Mittelfläche in halber Dicke; Vorder- und Hinterkante parallel zur Wand (Abstände senkrecht zur Wand),
-    // Seitenkanten wahlweise rechtwinklig zur Wand oder parallel zur Brückenachse (Parallelogramm, B entlang der Wandachse)
-    const uV = -m.bpLv, uH = tw + m.bpLh;
-    let bpEcken;                                                                  // Grundriss der Bodenplatte im Modellsystem
-    if (schief && m.bpForm === "achse") {
-      const P = (s, u) => [s * B / 2 * qW[0] + u / cp, s * B / 2 * qW[1]];      // Seitenkante durch ±B/2 an der Wandvorderseite, parallel zu X
-      bpEcken = [P(-1, uV), P(-1, uH), P(1, uH), P(1, uV)];
-      S.push(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], bpEcken, { grund: true }));
-    } else {
-      const poly = R(uV, uH, -B / 2, B / 2);
-      bpEcken = poly.map(([u, v]) => G([u, v, 0]).slice(0, 2));
-      S.push(neu("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], poly, { grund: true }));
-    }
-    // Widerlagerwand: Mittelebene u = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante
-    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw)));
-    if (bw > B + 1e-9) hinweise.push("Die Widerlagerwand ist breiter als die Bodenplatte.");
+    // Schiefwinkliges Widerlager: Die Stirnflächen der Wände (Widerlagerwand, Kammerwand) liegen parallel zur Brückenachse in
+    // y = yE(±1); yE geht durch die Enden der Wandmittelfläche (Breite bw entlang der Wandachse in der Mittelebene).
+    // vEnde(s, u): Lage v der Stirnfläche s im Wandabstand u; Flügel schließen mit ihrer Außenkante an diese Stirnfläche an.
+    const yE = s => -tw / 2 * sp + s * bw / 2 * cp, vEnde = (s, u) => (yE(s) + u * sp) / cp;
+    const stirn = schief ? [{ i: 1, N: [-sp, cp, 0], d: yE(1) }, { i: 3, N: [sp, -cp, 0], d: -yE(-1) }] : null;   // Kanten 1/3 = Wandenden (Rechteck)
+
+    const S = [];                                                                 // aufgehende Bauteile; die Bodenplatte wird am Ende vorangestellt
+    // Widerlagerwand: Mittelebene u = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante; Stirnflächen parallel zur Brückenachse
+    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw), { ersatz: stirn }));
 
     if (m.kwAn === "ja") {
       if (!(m.kwT > 0 && m.kwH > 0)) return { fehler: "Kammerwand: Dicke und Höhe müssen größer als 0 sein." };
       // Mittelebene: bündig = Rückseite der Kammerwand in der Rückseite der Widerlagerwand (u = tw); sonst eingegeben; leer: Wandmitte
       const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;
-      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF + hw, dF + hw + m.kwH)));
+      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(vEnde(-1, xm), vEnde(1, xm), dF + hw, dF + hw + m.kwH), { ersatz: stirn }));
       if (xm - m.kwT / 2 < -1e-9 || xm + m.kwT / 2 > tw + 1e-9) hinweise.push("Die Kammerwand liegt nicht vollständig auf der Widerlagerwand.");
       if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – am Wandkopf exzentrisch koppeln.`);
     }
 
+    const fluegelMasse = [];                                                      // Flügelgeometrie (wandbezogen) für die Maßketten
+    const fluegelEnden = [];                                                      // Eckpunkte der freien Flügelenden (Prüfung gegen die Bodenplatte)
     if (m.fwAn !== "keine") {
       if (!(m.fwL > 0 && m.fwT > 0 && m.fwH1 > 0 && m.fwH2 >= 0)) return { fehler: "Flügelwand: Länge, Dicke und Höhe am Anschluss müssen größer als 0 sein, die Endhöhe ≥ 0." };
       if (!(m.fwW >= 0 && m.fwW < 90)) return { fehler: "Flügelwand: Winkel zwischen 0° und 90° eingeben." };
       const xA = Number.isFinite(m.fwX) ? m.fwX : tw, a = m.fwW * Math.PI / 180, tf = m.fwT;
-      const dPhi = m.fwBezug === "achse" ? phi : 0;                               // Winkelbezug: Wandnormale oder Brückenachse
+      const dPhi = phi;                                                           // Flügelwinkel bezogen auf die Brückenachse (0° = parallel)
       for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
         const name = `Flügelwand ${s > 0 ? "+Y" : "−Y"}`, th = s * a + dPhi;       // Richtung im wandbezogenen System
-        if (Math.cos(th) < 0.05) return { fehler: `${name}: Die Flügelrichtung verläuft nahezu parallel zur Wand oder nach vorn (Winkel zur Wandnormalen ${fmt(Math.abs(th) * 180 / Math.PI, 1)}°). Winkel bzw. Bezug ändern.` };
+        if (Math.cos(th) < 0.05) return { fehler: `${name}: Die Flügelrichtung verläuft nahezu parallel zur Wand oder nach vorn (Winkel zur Wandnormalen ${fmt(Math.abs(th) * 180 / Math.PI, 1)}°). Flügelwinkel oder Kreuzungswinkel ändern.` };
         const d = [Math.cos(th), Math.sin(th), 0], nin = [s * Math.sin(th), -s * Math.cos(th), 0];  // Richtung und Normale zur Mitte hin
-        const M0 = [xA + tf / 2 * nin[0], s * bw / 2 + tf / 2 * nin[1], 0];                         // Mittellinie: Außenkante um t/2 nach innen
+        const M0 = [xA + tf / 2 * nin[0], vEnde(s, xA) + tf / 2 * nin[1], 0];                       // Mittellinie: Außenkante (ab Wandstirn) um t/2 nach innen
         const s0 = Math.min(0, (tw / 2 - M0[0]) / d[0]);                                            // Beginn an der Mittelebene der Widerlagerwand
         const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2;
         const poly = [[s0, b], [m.fwL, b], [m.fwL, h2], [0, h1]];
         if (s0 < -1e-9) poly.push([s0, h1]);
         S.push(neu(name, tf, M0, d, [0, 0, 1], poly,
           s0 < -1e-9 ? { ersatz: { i: poly.length - 1, N: [-1, 0, 0], d: -tw / 2 } } : {}));       // Volumen beginnt an der Mittelebene der Wand
-        if (dPhi !== 0 && s * th < -1e-9) hinweise.push(`${name}: Der Flügel ist gegenüber der Wandnormalen nach innen geneigt (spitzer Winkel zur Wand).`);
-        for (const f of [-1, 1]) {
-          const E = G([M0[0] + m.fwL * d[0] + f * tf / 2 * nin[0], M0[1] + m.fwL * d[1] + f * tf / 2 * nin[1], 0]);
-          if (!Widerlager._imPolygon(E, bpEcken, 1e-7)) { hinweise.push(`${name}: Das Ende ragt über die Bodenplatte hinaus.`); break; }
-        }
+        fluegelMasse.push({ name, M0, d, nin, tf });
+        fluegelEnden.push({ name, E: [-1, 1].map(f => G([M0[0] + m.fwL * d[0] + f * tf / 2 * nin[0], M0[1] + m.fwL * d[1] + f * tf / 2 * nin[1], 0])) });
       }
     }
-    return Bauwerk.auswerten(S, { flip: m.xrichtung === "bruecke", zRef: m.zref === "ok" ? -dF : 0, fort: m.nummer === "fort", gamma: m.gamma, hinweise,
+
+    // Bodenplatte: Mittelfläche in halber Dicke; Parallelogramm mit Vorder-/Hinterkante parallel zur Wand und Seitenkanten
+    // parallel zur Brückenachse (bei rechtwinkligem Widerlager ein Rechteck).
+    //   Maße:       Vorsprung/Länge senkrecht zur Wand ab Wandvorder- bzw. -rückseite; Seitenkanten durch ±B/2 (entlang der Wandachse) an der Wandvorderseite
+    //   Überstände: äußere Begrenzung der aufgehenden Bauteile (Volumenkörper im Grundriss) + Überstand seitlich (rechtwinklig
+    //               zur Brückenachse), vorne und hinten (senkrecht zur Wand)
+    const uvon = p => p[0] * nW[0] + p[1] * nW[1], vvon = p => p[0] * qW[0] + p[1] * qW[1];   // Modellsystem → wandbezogen
+    let uV, uH, yMin, yMax;                         // Vorder-/Hinterkante (u) und Seitenkanten (y)
+    if (ueber) {
+      const fuss = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben]; });
+      const us = fuss.map(uvon), ys = fuss.map(p => p[1]);
+      uV = Math.min(...us) - m.bpUeV; uH = Math.max(...us) + m.bpUeH;
+      yMin = Math.min(...ys) - m.bpUeS; yMax = Math.max(...ys) + m.bpUeS;
+    } else {
+      uV = -m.bpLv; uH = tw + m.bpLh; yMin = -m.bpB / 2 * cp; yMax = m.bpB / 2 * cp;
+      if (bw > m.bpB + 1e-9) hinweise.push("Die Widerlagerwand ist breiter als die Bodenplatte.");
+    }
+    const P = (y, u) => [(u + y * sp) / cp, y];                                   // Schnitt der Wandparallelen u mit der Geraden y = konst.
+    const bpEcken = [P(yMin, uV), P(yMin, uH), P(yMax, uH), P(yMax, uV)];         // Grundriss der Bodenplatte im Modellsystem
+    S.unshift(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], bpEcken, { grund: true }));
+    info.push(schief
+      ? `Bodenplatte (Parallelogramm): ${fmt(uH - uV, 3)} m senkrecht zur Wand, ${fmt(yMax - yMin, 3)} m rechtwinklig zur Brückenachse (Seitenkanten bei y = ${fmt(yMin, 3)} / ${fmt(yMax, 3)} m); Vorderkante ${fmt(-uV, 3)} m vor der Wandvorderseite.`
+      : `Bodenplatte: ${fmt(uH - uV, 3)} m × ${fmt(yMax - yMin, 3)} m (Seitenkanten bei y = ${fmt(yMin, 3)} / ${fmt(yMax, 3)} m); Vorderkante ${fmt(-uV, 3)} m vor der Wandvorderseite.`);
+    for (const { name, E } of fluegelEnden)
+      if (E.some(p => !Widerlager._imPolygon(p, bpEcken, 1e-7))) hinweise.push(`${name}: Das Ende ragt über die Bodenplatte hinaus.`);
+
+    // Maßketten für die 3D-Ansicht (wandbezogen aufgebaut, im Modellsystem gespeichert)
+    const masse = [], K = Bauwerk.kette, L = (u, v, z) => G([u, v, z]);
+    const ecke = bpEcken.map(p => [uvon(p), vvon(p)]);                            // Plattenecken wandbezogen: vorn −, hinten −, hinten +, vorn +
+    const vS = Math.min(ecke[0][1], ecke[1][1]);
+    K(masse, [L(uV, ecke[0][1], 0), L(0, vEnde(-1, 0), 0), L(tw, vEnde(-1, tw), 0), L(uH, ecke[1][1], 0)], L(0, -1, 0), "grundriss",
+      [["Vorsprung vor der Wand", ueber ? "bpUeV" : "bpLv"], ["Dicke Widerlagerwand", "wwT"], ["Bodenplatte hinter der Wand", ueber ? "bpUeH" : "bpLh"]],
+      ["Bodenplatte senkrecht zur Wand", null], [L(uV, vS, 0)]);
+    K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, -bw / 2, 0), L(tw / 2, bw / 2, 0), L(uV, ecke[3][1], 0)], L(-1, 0, 0), "grundriss",
+      [["Bodenplatte seitlich (−Y)", ueber ? "bpUeS" : "bpB"], ["Breite Widerlagerwand", "wwB"], ["Bodenplatte seitlich (+Y)", ueber ? "bpUeS" : "bpB"]],
+      ["Bodenplatte entlang der Vorderkante", ueber ? null : "bpB"]);
+    const v0 = vEnde(-1, 0), hPkt = [L(0, v0, 0), L(0, v0, dF), L(0, v0, dF + hw)], hAbs = [["Dicke Bodenplatte", "bpD"], ["Höhe Widerlagerwand", "wwH"]];
+    if (m.kwAn === "ja") {
+      const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2, zk = dF + hw + m.kwH;
+      hPkt.push(L(0, v0, zk)); hAbs.push(["Höhe Kammerwand", "kwH"]);
+      K(masse, [L(xm - m.kwT / 2, vEnde(1, xm), zk), L(xm + m.kwT / 2, vEnde(1, xm), zk)], [0, 0, 1], "bauteil", [["Dicke Kammerwand", "kwT"]]);
+    }
+    K(masse, hPkt, L(0, -1, 0), "hoehe", hAbs, ["Gesamthöhe", null], [L(0, vS, 0)]);
+    for (const { name, M0, d, nin, tf } of fluegelMasse) {
+      const O = (s, z, f = 0) => L(M0[0] - nin[0] * tf / 2 + d[0] * s + f * nin[0] * tf, M0[1] - nin[1] * tf / 2 + d[1] * s + f * nin[1] * tf, z);
+      const aus = G([-nin[0], -nin[1], 0]), vor = G([d[0], d[1], 0]);
+      K(masse, [O(0, dF), O(m.fwL, dF)], aus, "bauteil", [[`${name}: Länge`, "fwL"]]);
+      K(masse, [O(0, dF), O(0, dF + m.fwH1)], aus, "hoehe", [[`${name}: Höhe am Anschluss`, "fwH1"]]);
+      if (m.fwH2 > 0) K(masse, [O(m.fwL, dF), O(m.fwL, dF + m.fwH2)], vor, "hoehe", [[`${name}: Höhe am freien Ende`, "fwH2"]]);
+      K(masse, [O(m.fwL, dF + m.fwH2), O(m.fwL, dF + m.fwH2, 1)], vor, "bauteil", [[`${name}: Dicke`, "fwT"]]);
+    }
+    if (schief) masse.push({ typ: "winkel", c: [0, 0, dF], e1: [1, 0, 0], e2: [qW[0], qW[1], 0], rad: Math.min(3, Math.max(1, bw / 4)), gruppe: "grundriss",
+      name: "Kreuzungswinkel Brückenachse / Wandachse", feld: "swW", text: m.swEinh === "grad" ? `α = ${fmt(alpha, 2)}°` : `α = ${fmt(alpha / 0.9, 2)} gon` });
+
+    const flip = m.xrichtung === "bruecke", zRef = m.zref === "ok" ? -dF : 0;
+    const erg = Bauwerk.auswerten(S, { flip, zRef, fort: m.nummer === "fort", gamma: m.gamma, hinweise,
       nummern: { Bodenplatte: 100, Widerlagerwand: 200, Kammerwand: 300, "Flügelwand +Y": 400, "Flügelwand −Y": 500 } });
+    erg.info = info;
+    erg.masse = Bauwerk.masseAusgeben(masse, flip, zRef);
+    return erg;
   }
 }
 
@@ -336,8 +444,26 @@ class Rahmenbauwerk {
     S.push(new Schale("Wand links", tw, [xl, 0, 0], [0, 1, 0], [0, 0, 1], R(0, L, zWu, zD)));
     S.push(new Schale("Wand rechts", tw, [xr, 0, 0], [0, 1, 0], [0, 0, 1], R(0, L, zWu, zD)));
     S.push(new Schale("Decke", dD, [0, 0, zD], [1, 0, 0], [0, 1, 0], R(xl, xr, 0, L)));
-    return Bauwerk.auswerten(S, { flip: false, zRef: m.zref === "ok" ? 0 : basis, fort: m.nummer === "fort", gamma: m.gamma, hinweise,
+    // Maßketten für die 3D-Ansicht (Querschnitt an der Stirnseite y = 0, Länge an der Oberseite)
+    const masse = [], K = Bauwerk.kette, zO = H + dD, zU = -basis;
+    const xSo = voll ? [xl - m.so, xr + m.so] : [-tw - m.fa, W + tw + m.fa];
+    K(masse, [[-tw, 0, zO], [0, 0, zO], [W, 0, zO], [W + tw, 0, zO]], [0, 0, 1], "grundriss",
+      [["Wanddicke links", "tw"], ["Lichte Weite", "W"], ["Wanddicke rechts", "tw"]], ["Außenbreite", null]);
+    K(masse, [[W + tw, 0, zO], [W + tw, L, zO]], [1, 0, 0], "grundriss", [["Länge", "L"]], null, [[xSo[1], 0, zO]]);
+    K(masse, [[-tw, 0, zU], [-tw, 0, 0], [-tw, 0, H], [-tw, 0, zO]], [-1, 0, 0], "hoehe",
+      [[voll ? "Dicke Sohlplatte" : "Höhe Fundament", voll ? "dS" : "fh"], ["Lichte Höhe", "H"], ["Dicke Decke", "dD"]], ["Gesamthöhe", null], [[xSo[0], 0, zU]]);
+    if (voll) K(masse, [[xSo[0], 0, zU], [xSo[1], 0, zU]], [0, 0, -1], "bauteil", [["Breite Sohlplatte", "so"]]);
+    else {
+      K(masse, [[-tw - m.fa, 0, zU], [-tw, 0, zU], [0, 0, zU], [m.fi, 0, zU]], [0, 0, -1], "bauteil",
+        [["Fundamentüberstand außen", "fa"], ["Wanddicke", "tw"], ["Fundamentüberstand innen", "fi"]], ["Fundament links", null]);
+      K(masse, [[W - m.fi, 0, zU], [W, 0, zU], [W + tw, 0, zU], [W + tw + m.fa, 0, zU]], [0, 0, -1], "bauteil",
+        [["Fundamentüberstand innen", "fi"], ["Wanddicke", "tw"], ["Fundamentüberstand außen", "fa"]], ["Fundament rechts", null]);
+    }
+    const zRef = m.zref === "ok" ? 0 : basis;
+    const erg = Bauwerk.auswerten(S, { flip: false, zRef, fort: m.nummer === "fort", gamma: m.gamma, hinweise,
       nummern: { Sohlplatte: 100, "Wand links": 200, "Wand rechts": 300, Decke: 400, "Fundament links": 500, "Fundament rechts": 600 } });
+    erg.masse = Bauwerk.masseAusgeben(masse, false, zRef);
+    return erg;
   }
 }
 
@@ -418,12 +544,14 @@ class Modell3D {
 
   constructor(canvas) {
     this.cv = canvas; this.erg = null; this.sel = null; this.nummern = false; this.modus = "volumen"; this.sichtbar = {}; this.zachse = "x";
+    // Maßketten: ein/aus, Auswahl ("alle" | "grundriss" | "hoehe" | "bauteil"), Maß unter dem Zeiger, Trefferflächen, Rückruf bei Klick auf ein Maß
+    this.massAn = true; this.massArt = "alle"; this.hover = null; this._treffer = []; this.beiMass = null;
     Object.assign(this, Modell3D.STANDARD);
     this._ereignisse();
     if (window.ResizeObserver) new ResizeObserver(() => this.zeichne()).observe(canvas);
   }
 
-  setze(erg, sel, sichtbar) { this.erg = erg; this.sel = sel; this.sichtbar = sichtbar || {}; this.zeichne(); }
+  setze(erg, sel, sichtbar) { this.erg = erg; this.sel = sel; this.sichtbar = sichtbar || {}; this.hover = null; this.zeichne(); }
   ansicht(az, el) { this.az = az * Math.PI / 180; this.el = el * Math.PI / 180; this.zeichne(); }
   zuruecksetzen() { Object.assign(this, Modell3D.STANDARD); this.zeichne(); }
 
@@ -437,7 +565,7 @@ class Modell3D {
   zeichne() {
     const cv = this.cv; if (!cv.clientWidth || !cv.clientHeight) return;
     const { g, w, h } = canvasVorbereiten(cv);
-    const erg = this.erg; if (!erg || erg.fehler) return;
+    const erg = this.erg; if (!erg || erg.fehler) { this._treffer = []; return; }
     const sichtbar = k => this.sichtbar[k.gruppe] !== false;
     const alle = erg.koerper.flatMap(k => k.punkte), mid = i => (Math.min(...alle.map(p => p[i])) + Math.max(...alle.map(p => p[i]))) / 2;
     const c = [mid(0), mid(1), mid(2)], R = Math.max(...alle.map(p => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]))) || 1;
@@ -474,6 +602,8 @@ class Modell3D {
       g.globalAlpha = 1;
     }
 
+    this._masse(g, P, R * 0.07);
+
     // Punktnummern bzw. gewählter Punkt
     g.font = "10px sans-serif"; g.textAlign = "left";
     for (const b of erg.bauteile) {
@@ -489,6 +619,107 @@ class Modell3D {
       }
     }
     this._achsen(g, h);
+  }
+
+  /**
+   * Maßketten: Maßlinie parallel zur Kette im Abstand reihe · abst neben dem äußersten Punkt, Hilfslinien ab den Bauteilpunkten,
+   * Schrägstriche an den Enden, Maßzahl [m] lesbar ausgerichtet. Die Maße drehen mit der Ansicht; Maße, deren Linie zum
+   * Betrachter zeigt, werden ausgelassen. Merkt sich die Trefferflächen (Maßlinie und Maßzahl) für Hover und Klick.
+   */
+  _masse(g, P, abst) {
+    this._treffer = [];
+    const masse = this.erg.masse;
+    if (!this.massAn || !masse) return;
+    g.save(); g.font = "11px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.setLineDash([]);
+    masse.forEach((ms, i) => {
+      if (this.massArt !== "alle" && ms.gruppe !== this.massArt) return;
+      const farbe = this.hover === i ? "#e60023" : "#0b5394";
+      g.strokeStyle = farbe; g.lineWidth = this.hover === i ? 2 : 1;
+      if (ms.typ === "winkel") { this._winkelMass(g, P, ms, i, farbe); return; }
+      const lvl = Vek.dot(ms.q, ms.r) + ms.reihe * abst;
+      const a2 = Vek.add(ms.a, ms.r, lvl - Vek.dot(ms.a, ms.r)), b2 = Vek.add(ms.b, ms.r, lvl - Vek.dot(ms.b, ms.r));
+      const laenge = Math.hypot(b2[0] - a2[0], b2[1] - a2[1], b2[2] - a2[2]);
+      if (laenge < 1e-4) return;
+      const pa = P(ms.a), pb = P(ms.b), qa = P(a2), qb = P(b2), dx = qb.x - qa.x, dy = qb.y - qa.y, l = Math.hypot(dx, dy);
+      if (l < 4) return;
+      const ux = dx / l, uy = dy / l, sx = (ux + uy) * Math.SQRT1_2 * 4, sy = (uy - ux) * Math.SQRT1_2 * 4;
+      g.beginPath();
+      for (const [p, q] of [[pa, qa], [pb, qb]]) {                                 // Hilfslinien (kleiner Abstand zum Bauteil, kurzer Überstand)
+        const ex = q.x - p.x, ey = q.y - p.y, el = Math.hypot(ex, ey);
+        if (el < 1) continue;
+        g.moveTo(p.x + ex / el * 3, p.y + ey / el * 3); g.lineTo(q.x + ex / el * 5, q.y + ey / el * 5);
+      }
+      g.moveTo(qa.x, qa.y); g.lineTo(qb.x, qb.y);
+      for (const q of [qa, qb]) { g.moveTo(q.x - sx, q.y - sy); g.lineTo(q.x + sx, q.y + sy); }
+      g.stroke();
+      let ang = Math.atan2(dy, dx);
+      if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
+      const text = fmt(laenge, 2), mx = (qa.x + qb.x) / 2, my = (qa.y + qb.y) / 2, w = g.measureText(text).width + 4;
+      g.save(); g.translate(mx, my); g.rotate(ang);
+      g.fillStyle = "rgba(255,255,255,.85)"; g.fillRect(-w / 2, -15, w, 14);
+      g.fillStyle = farbe; g.fillText(text, 0, -8);
+      g.restore();
+      this._treffer.push({ i, ax: qa.x, ay: qa.y, bx: qb.x, by: qb.y, mx, my, ang, w, h: 14, dy: -8, text: `${text} m` });
+    });
+    this._tooltip(g, masse);
+    g.restore();
+  }
+
+  /** Winkelmaß: Schenkel, Bogen und Text (z. B. Kreuzungswinkel); e1 gestrichelt (Bezugsachse). */
+  _winkelMass(g, P, ms, i, farbe) {
+    const w = Math.acos(Math.max(-1, Math.min(1, Vek.dot(ms.e1, ms.e2))));
+    if (w < 1e-6) return;
+    const dir = t => Vek.add(Vek.mul(ms.e1, Math.sin((1 - t) * w) / Math.sin(w)), ms.e2, Math.sin(t * w) / Math.sin(w));
+    const c = P(ms.c);
+    [ms.e1, ms.e2].forEach((e, k) => {
+      const p = P(Vek.add(ms.c, e, ms.rad * 1.25));
+      g.setLineDash(k === 0 ? [5, 3] : []); g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(p.x, p.y); g.stroke();
+    });
+    g.setLineDash([]); g.beginPath();
+    for (let k = 0; k <= 32; k++) { const p = P(Vek.add(ms.c, dir(k / 32), ms.rad)); k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y); }
+    g.stroke();
+    const t = P(Vek.add(ms.c, dir(0.5), ms.rad * 1.4)), wt = g.measureText(ms.text).width + 4;
+    g.fillStyle = "rgba(255,255,255,.85)"; g.fillRect(t.x - wt / 2, t.y - 7, wt, 14);
+    g.fillStyle = farbe; g.fillText(ms.text, t.x, t.y);
+    this._treffer.push({ i, mx: t.x, my: t.y, ang: 0, w: wt, h: 14, dy: 0, text: ms.text });
+  }
+
+  /** Hinweis zum Maß unter dem Zeiger: Bezeichnung, Wert und ob ein Klick zum Eingabefeld führt. */
+  _tooltip(g, masse) {
+    const t = this._treffer.find(x => x.i === this.hover); if (!t) return;
+    const ms = masse[t.i], text = `${ms.name}: ${t.text}${ms.feld ? "  –  Klick: Eingabefeld" : ""}`;
+    g.font = "bold 11px sans-serif"; g.textAlign = "left";
+    const w = g.measureText(text).width + 10, cw = this.cv.clientWidth;
+    const x = Math.max(4, Math.min(cw - w - 4, t.mx - w / 2)), y = Math.max(4, t.my + t.dy - 34);
+    g.fillStyle = "rgba(33,37,41,.92)"; g.fillRect(x, y, w, 18);
+    g.fillStyle = "#fff"; g.fillText(text, x + 5, y + 9);
+  }
+
+  /** Maß an der Bildschirmposition (x, y): Abstand zur Maßlinie ≤ 6 px oder Zeiger auf der Maßzahl. @returns {number|null} Index in erg.masse */
+  _trefferBei(x, y) {
+    let best = null, bd = 6;
+    for (const t of this._treffer) {
+      let d = Infinity;
+      if (t.ax !== undefined) {
+        const ex = t.bx - t.ax, ey = t.by - t.ay, l2 = ex * ex + ey * ey || 1;
+        const s = Math.max(0, Math.min(1, ((x - t.ax) * ex + (y - t.ay) * ey) / l2));
+        d = Math.hypot(x - t.ax - s * ex, y - t.ay - s * ey);
+      }
+      const c = Math.cos(t.ang), sn = Math.sin(t.ang), lx = (x - t.mx) * c + (y - t.my) * sn, ly = -(x - t.mx) * sn + (y - t.my) * c;
+      if (Math.abs(lx) <= t.w / 2 && Math.abs(ly - t.dy) <= t.h / 2) d = 0;
+      if (d < bd) { bd = d; best = t.i; }
+    }
+    return best;
+  }
+
+  /** Zeigerposition relativ zum Canvas (CSS-Pixel) */
+  _pos(e) { const r = this.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+  /** Hover über einem Maß: hervorheben, Zeiger als Hand */
+  _hoverPruefen(e) {
+    const i = this.massAn ? this._trefferBei(...this._pos(e)) : null;
+    this.cv.style.cursor = i !== null ? "pointer" : "grab";
+    if (i !== this.hover) { this.hover = i; this.zeichne(); }
   }
 
   /** Farbe (#rrggbb) mit Faktor f abdunkeln bzw. aufhellen */
@@ -510,21 +741,31 @@ class Modell3D {
 
   _ereignisse() {
     const zeiger = new Map();
-    let abstand = 0;
+    let abstand = 0, bewegt = 0;                                          // bewegt: Zeigerweg seit pointerdown (Klick ↔ Drehen)
     const d2 = () => { const [a, b] = [...zeiger.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     this.cv.addEventListener("pointerdown", e => {
       zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.cv.setPointerCapture(e.pointerId);
-      if (zeiger.size === 2) abstand = d2();
+      if (zeiger.size === 1) bewegt = 0;
+      if (zeiger.size === 2) { abstand = d2(); bewegt = Infinity; }
     });
     this.cv.addEventListener("pointermove", e => {
-      const z = zeiger.get(e.pointerId); if (!z) return;
+      const z = zeiger.get(e.pointerId); if (!z) { this._hoverPruefen(e); return; }
       const dx = e.clientX - z.x, dy = e.clientY - z.y; z.x = e.clientX; z.y = e.clientY;
+      bewegt += Math.abs(dx) + Math.abs(dy);
       if (zeiger.size === 2) { const n = d2(); if (abstand > 0) this.zoom = Math.max(0.3, Math.min(6, this.zoom * n / abstand)); abstand = n; }
       else { this.az += dx * 0.01; this.el = Math.max(-1.5, Math.min(1.5, this.el + dy * 0.01)); }
       this.zeichne();
     });
     const ende = e => { zeiger.delete(e.pointerId); abstand = 0; };
-    this.cv.addEventListener("pointerup", ende); this.cv.addEventListener("pointercancel", ende);
+    this.cv.addEventListener("pointerup", e => {
+      const klick = zeiger.has(e.pointerId) && zeiger.size === 1 && bewegt < 4;   // kurzer Klick ohne Drehen: Maß anwählen
+      ende(e);
+      if (!klick || !this.massAn) return;
+      const i = this._trefferBei(...this._pos(e));
+      if (i !== null && this.beiMass) this.beiMass(this.erg.masse[i]);
+    });
+    this.cv.addEventListener("pointercancel", ende);
+    this.cv.addEventListener("pointerleave", () => { if (!zeiger.size && this.hover !== null) { this.hover = null; this.zeichne(); } });
     this.cv.addEventListener("wheel", e => {
       e.preventDefault(); this.zoom = Math.max(0.3, Math.min(6, this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); this.zeichne();
     }, { passive: false });
@@ -545,6 +786,17 @@ class ModellSeite {
     this.ansicht3d = new Modell3D(this.id("3d"));
     this.id("3d-nr").addEventListener("input", e => { this.ansicht3d.nummern = e.target.checked; this.ansicht3d.zeichne(); });
     this.id("darst").addEventListener("input", e => { this.ansicht3d.modus = e.target.value; this.ansicht3d.zeichne(); });
+    // Maßketten in der 3D-Ansicht: ein/aus, Auswahl, Klick auf ein Maß springt zum zugehörigen Eingabefeld
+    const massAn = this.id("3d-mass"), massArt = this.id("3d-massart");
+    if (massAn) {
+      this.ansicht3d.massAn = massAn.checked;
+      massAn.addEventListener("input", e => { this.ansicht3d.massAn = e.target.checked; this.ansicht3d.hover = null; this.ansicht3d.zeichne(); });
+    }
+    if (massArt) {
+      this.ansicht3d.massArt = massArt.value;
+      massArt.addEventListener("input", e => { this.ansicht3d.massArt = e.target.value; this.ansicht3d.hover = null; this.ansicht3d.zeichne(); });
+    }
+    this.ansicht3d.beiMass = ms => this._zumFeld(ms);
     document.querySelectorAll(`#tab-${this.sektion} [data-ansicht3d]`).forEach(b => b.addEventListener("click", () => {
       const [az, el] = b.dataset.ansicht3d.split(",").map(Number); this.ansicht3d.zoom = 1; this.ansicht3d.ansicht(az, el);
     }));
@@ -603,6 +855,18 @@ class ModellSeite {
 
   /** Bezeichnung für BEZ: „Überlappungsbereich“ wird zu „Überlappung“; Sofistik verarbeitet höchstens 32 Zeichen. */
   static bezeichnung(name) { return name.replace("Überlappungsbereich", "Überlappung").slice(0, 32); }
+
+  /** Klick auf ein Maß in der 3D-Ansicht: zugehöriges Eingabefeld zeigen, markieren und zum Bearbeiten auswählen. */
+  _zumFeld(ms) {
+    const e = ms && ms.feld ? this.id(ms.feld) : null;
+    if (!e || e.closest(".nr")) return;                                    // ausgeblendete Felder (nicht relevant) nicht anspringen
+    e.scrollIntoView({ block: "center", behavior: "smooth" });
+    e.focus({ preventScroll: true });
+    if (typeof e.select === "function") e.select();
+    e.style.outline = "2px solid #e60023"; e.style.outlineOffset = "1px";
+    clearTimeout(this._massZeit);
+    this._massZeit = setTimeout(() => { e.style.outline = ""; e.style.outlineOffset = ""; }, 1800);
+  }
 
   /** Element mit dem Präfix dieser Seite */
   id(name) { return document.getElementById(this.p + name); }
@@ -686,6 +950,7 @@ class ModellSeite {
     for (const b of erg.bauteile) h += `<tr><td>${b.name}</td><td>${fmt(b.t, 2)}</td><td>${fmt(b.aFrei, 2)}</td><td>${fmt(b.aUeb, 2)}</td><td>${fmt((b.aFrei + b.aUeb) * b.t, 2)}</td><td>${fmt(b.aUeb * b.t, 2)}</td></tr>`;
     h += `<tr><td><b>Summe</b></td><td></td><td></td><td></td><td><b>${fmt(erg.v, 2)}</b></td><td>${fmt(erg.vUeb, 2)}</td></tr></table>`;
     h += `<p class="hinweis">V = Fläche der Mittelfläche · Dicke. In den Überlappungsbereichen ist Beton mehrfach erfasst; das Volumen des Schalenmodells (Gewicht bei γ = ${fmt(m.gamma, 1)} kN/m³: ${fmt(erg.g, 0)} kN) ist daher größer als das des tatsächlichen Bauteils.</p>`;
+    for (const t of erg.info || []) h += `<p class="hinweis">${t}</p>`;
     for (const t of erg.hinweise) h += `<p class="fehler">${t}</p>`;
     return h;
   }
@@ -818,7 +1083,7 @@ class ModellSeite {
 
 /** Reiter „Widerlager“ */
 class ModellierungSeite extends ModellSeite {
-  static FELDER = ["mo-swW", "mo-swEinh", "mo-bpForm", "mo-fwBezug", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
+  static FELDER = ["mo-swW", "mo-swEinh", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
     "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl",
     "mo-zachse", "mo-sofHmin", "mo-sofTol", "mo-sofMesh", "mo-sofGdiv"];
 
@@ -844,7 +1109,7 @@ class ModellierungSeite extends ModellSeite {
 
   /** Parameter (Schlüssel ohne Präfix) */
   static BEISPIEL() {
-    return { swW: 100, swEinh: "gon", bpForm: "wand", fwBezug: "wand", bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
+    return { swW: 100, swEinh: "gon", bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
       fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
       zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
