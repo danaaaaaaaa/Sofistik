@@ -18,6 +18,8 @@ const INFO = {
       "Jedes Bauteil wird als Mittelfläche mit Dicke t definiert; Volumenkörper = Mittelfläche ± t/2",
       "Bodenplatte: Mittelfläche in z = d/2 über den gesamten Grundriss; Widerlagerwand: Mittelebene x = t/2, von der Mittelfläche der Bodenplatte bis OK Wand",
       "Kammerwand: Mittelebene (Vorgabe: Mitte der Widerlagerwand), ab OK Widerlagerwand; Flügelwand: Mittellinie = Außenkante um t/2 nach innen, vom Wandmittelebene bis zum freien Ende, Oberkante linear h₁ → h₂",
+      "Schiefwinkligkeit: Kreuzungswinkel α zwischen Brückenachse (X) und Wandachse; Wandachse um φ = 100 gon − α (bzw. 90° − α) gegen Y gedreht. Dicken und Abstände senkrecht zur Wand, Breiten entlang der Wandachse",
+      "Bodenplatte bei Schiefe: Seitenkanten rechtwinklig zur Wand (gedrehtes Rechteck) oder parallel zur Brückenachse (Parallelogramm durch ±B/2 an der Wandvorderseite); Flügelwinkel wahlweise zur Wandnormalen oder zur Brückenachse",
       "V = Fläche der Mittelfläche · t; Überlappungsbereiche sind in den Bauteilen mehrfach enthalten",
     ],
     text: "Da die Mittelflächen bis zur Mittelfläche des Nachbarn reichen, liegen Teile im Volumen des Nachbarbauteils. Diese Teile werden als eigene Gruppe „<Bauteil> Überlappungsbereich“ geführt (Gruppennummer = freie Gruppe + 1), der Rest als Gruppe „<Bauteil>“. Die Gruppen lassen sich einzeln ein- und ausblenden. Der Koordinatenauszug (Punkte und Flächen) ist eine Zusatzfunktion zum Kopieren in andere Programme.",

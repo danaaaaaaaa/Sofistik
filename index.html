@@ -66,10 +66,17 @@
       <div class="eingabe">
         <div class="slots-block"><span class="slotname">Speicherplätze (benennbar)</span><div id="mo-slots"></div></div>
         <h2>Betonwiderlager <button type="button" class="info" data-info="modWiderlager">i</button></h2>
-        <p class="hinweis">Schalenmodell: Jedes Bauteil wird in seiner Mittelfläche definiert, die Dicke ergibt den Volumenkörper. Z nach oben, Y quer zur Brückenachse (Mitte = 0), X = 0 an der Vorderseite der Widerlagerwand. Alle Maße in m.</p>
+        <p class="hinweis">Schalenmodell: Jedes Bauteil wird in seiner Mittelfläche definiert, die Dicke ergibt den Volumenkörper. Z nach oben, X in Brückenachse, Y quer dazu (Mitte = 0); Ursprung im Schnittpunkt der Wandvorderseite mit der Brückenachse. Dicken und Abstände gelten senkrecht zur Wand, Breiten entlang der Wandachse. Alle Maße in m.</p>
+        <h3>Schiefwinkligkeit</h3>
+        <div class="raster">
+          <label><span>Kreuzungswinkel α Brückenachse / Wandachse</span><input type="number" id="mo-swW" value="100" min="0" step="any" placeholder="rechtwinklig"></label>
+          <label><span>Einheit</span><select id="mo-swEinh"><option value="gon">gon (100 = rechtwinklig)</option><option value="grad">Grad (90 = rechtwinklig)</option></select></label>
+          <label><span>Seitenkanten der Bodenplatte</span><select id="mo-bpForm"><option value="wand">rechtwinklig zur Wand</option><option value="achse">parallel zur Brückenachse</option></select></label>
+        </div>
+        <p class="hinweis">α &lt; 100 gon: Das Wandende bei +Y liegt weiter zur Hinterfüllung (+X). Bezug: Modellsystem mit +X zur Hinterfüllung.</p>
         <h3>Bodenplatte</h3>
         <div class="raster">
-          <label><span>Breite quer B [m]</span><input type="number" id="mo-bpB" value="12" min="0" step="any"></label>
+          <label><span>Breite entlang Wandachse B [m]</span><input type="number" id="mo-bpB" value="12" min="0" step="any"></label>
           <label><span>Dicke d [m]</span><input type="number" id="mo-bpD" value="1.5" min="0" step="any"></label>
           <label><span>Vorsprung vor der Wand [m]</span><input type="number" id="mo-bpLv" value="1.5" min="0" step="any"></label>
           <label><span>Länge hinter der Wand [m]</span><input type="number" id="mo-bpLh" value="4.5" min="0" step="any"></label>
@@ -78,7 +85,7 @@
         <div class="raster">
           <label><span>Dicke [m]</span><input type="number" id="mo-wwT" value="2" min="0" step="any"></label>
           <label><span>Höhe über OK Bodenplatte [m]</span><input type="number" id="mo-wwH" value="6" min="0" step="any"></label>
-          <label><span>Breite quer [m]</span><input type="number" id="mo-wwB" value="10.5" min="0" step="any"></label>
+          <label><span>Breite entlang Wandachse [m]</span><input type="number" id="mo-wwB" value="10.5" min="0" step="any"></label>
         </div>
         <h3>Kammerwand</h3>
         <div class="raster">
@@ -86,7 +93,7 @@
           <label data-nur="mo-kwAn=ja"><span>Dicke [m]</span><input type="number" id="mo-kwT" value="0.6" min="0" step="any"></label>
           <label data-nur="mo-kwAn=ja"><span>Höhe über OK Widerlagerwand [m]</span><input type="number" id="mo-kwH" value="2" min="0" step="any"></label>
           <label class="cb" data-nur="mo-kwAn=ja" style="grid-column:1 / -1"><input type="checkbox" id="mo-kwBue"> Rückseite der Kammerwand bündig mit Rückseite der Widerlagerwand</label>
-          <label data-nur="mo-kwAn=ja;mo-kwBue=aus"><span>Mittelebene bei x [m]</span><input type="number" id="mo-kwX" placeholder="Mitte Widerlagerwand" step="any"></label>
+          <label data-nur="mo-kwAn=ja;mo-kwBue=aus"><span>Mittelebene im Abstand von der Wandvorderseite [m]</span><input type="number" id="mo-kwX" placeholder="Mitte Widerlagerwand" step="any"></label>
         </div>
         <h3>Flügelwände</h3>
         <div class="raster">
@@ -95,8 +102,9 @@
           <label data-nur="mo-fwAn=!keine"><span>Dicke [m]</span><input type="number" id="mo-fwT" value="0.8" min="0" step="any"></label>
           <label data-nur="mo-fwAn=!keine"><span>Höhe am Anschluss [m]</span><input type="number" id="mo-fwH1" value="8" min="0" step="any"></label>
           <label data-nur="mo-fwAn=!keine"><span>Höhe am freien Ende [m]</span><input type="number" id="mo-fwH2" value="3" min="0" step="any"></label>
-          <label data-nur="mo-fwAn=!keine"><span>Winkel nach außen [°] (0 = parallel)</span><input type="number" id="mo-fwW" value="0" min="0" max="89" step="any"></label>
-          <label data-nur="mo-fwAn=!keine"><span>Außenkante beginnt bei x [m]</span><input type="number" id="mo-fwX" placeholder="Wandrückseite" step="any"></label>
+          <label data-nur="mo-fwAn=!keine"><span>Winkelbezug</span><select id="mo-fwBezug"><option value="wand">zur Wandnormalen</option><option value="achse">zur Brückenachse</option></select></label>
+          <label data-nur="mo-fwAn=!keine"><span>Winkel nach außen [°] (0 = parallel zum Bezug)</span><input type="number" id="mo-fwW" value="0" min="0" max="89" step="any"></label>
+          <label data-nur="mo-fwAn=!keine"><span>Außenkante beginnt im Abstand von der Wandvorderseite [m]</span><input type="number" id="mo-fwX" placeholder="Wandrückseite" step="any"></label>
         </div>
         <h3>Weitere Angaben</h3>
         <div class="raster">

@@ -217,24 +217,70 @@ class Bauwerk {
   static rechteck(s0, s1, v0, v1) { return [[s0, v0], [s1, v0], [s1, v1], [s0, v1]]; }
 }
 
-/** Betonwiderlager: Bodenplatte, Widerlagerwand, Kammerwand, Flügelwände als Schalen. */
+/**
+ * Betonwiderlager: Bodenplatte, Widerlagerwand, Kammerwand, Flügelwände als Schalen.
+ *
+ * Schiefwinkligkeit: Die Bauteile werden im wandbezogenen System (u senkrecht zur Wand, v entlang der Wandachse) aufgebaut
+ * und anschließend um die Z-Achse in das Modellsystem gedreht (X = Brückenachse, +X zur Hinterfüllung). Der Kreuzungswinkel α
+ * ist der Winkel zwischen Brückenachse und Wandachse (100 gon bzw. 90° = rechtwinklig). Die Wandachse ist um φ = 90° − α
+ * gegen die Y-Achse verdreht; bei α < 100 gon liegt das Wandende bei +Y weiter in +X (zur Hinterfüllung).
+ * Dicken und Abstände (Vorsprung, Länge hinter der Wand, Lage der Kammerwand, Beginn der Flügel) gelten senkrecht zur Wand,
+ * Breiten entlang der Wandachse. Ursprung: Schnittpunkt der Wandvorderseite mit der Brückenachse.
+ */
 class Widerlager {
+  /** Kreuzungswinkel in Grad aus Eingabe und Einheit; leeres Feld = rechtwinklig. */
+  static kreuzungswinkelGrad(m) {
+    const gon = m.swEinh !== "grad";
+    if (!Number.isFinite(m.swW)) return 90;
+    return gon ? m.swW * 0.9 : m.swW;
+  }
+
+  /** Punkt (x, y) im konvexen Polygon (gegen den Uhrzeigersinn)? */
+  static _imPolygon(p, poly, tol = 1e-9) {
+    return poly.every((a, i) => {
+      const b = poly[(i + 1) % poly.length];
+      return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= -tol;
+    });
+  }
+
   static berechne(m) {
     if (["bpB", "bpD", "bpLv", "bpLh", "wwT", "wwH", "wwB"].some(k => !(m[k] > 0))) return { fehler: "Bodenplatte und Widerlagerwand: alle Maße müssen größer als 0 sein." };
     if (!(m.gamma > 0)) return { fehler: "Wichte des Betons muss größer als 0 sein." };
     const hinweise = [], dF = m.bpD, tw = m.wwT, hw = m.wwH, bw = m.wwB, B = m.bpB, R = Bauwerk.rechteck;
+
+    // Schiefwinkligkeit: Drehung des wandbezogenen Systems (u, v, z) in das Modellsystem (x, y, z)
+    const alpha = Widerlager.kreuzungswinkelGrad(m);
+    if (!(alpha >= 10 && alpha <= 170)) return { fehler: "Schiefwinkligkeit: Kreuzungswinkel zwischen 10° und 170° (11,11 … 188,89 gon) eingeben." };
+    const phi = (90 - alpha) * Math.PI / 180, cp = Math.cos(phi), sp = Math.sin(phi), schief = Math.abs(phi) > 1e-12;
+    const nW = [cp, -sp, 0], qW = [sp, cp, 0];                                   // Wandnormale (zur Hinterfüllung) und Wandachse
+    const G = v => [v[0] * nW[0] + v[1] * qW[0], v[0] * nW[1] + v[1] * qW[1], v[2]];  // wandbezogen → Modellsystem
+    const neu = (name, t, O, eS, eV, poly, o = {}) => new Schale(name, t, G(O), G(eS), G(eV), poly,
+      { grund: o.grund, ersatz: o.ersatz ? { i: o.ersatz.i, N: G(o.ersatz.N), d: o.ersatz.d } : null });
+    if (schief && Math.abs(phi) > 45 * Math.PI / 180 + 1e-9) hinweise.push(`Starke Schiefwinkligkeit (Abweichung vom rechten Winkel ${fmt(Math.abs(phi) * 180 / Math.PI, 1)}°) – Geometrie und Anschlüsse prüfen.`);
+
     const S = [];
-    // Bodenplatte: Mittelfläche in halber Dicke, über den gesamten Grundriss
-    S.push(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], R(-m.bpLv, tw + m.bpLh, -B / 2, B / 2), { grund: true }));
-    // Widerlagerwand: Mittelebene x = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante
-    S.push(new Schale("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw)));
+    // Bodenplatte: Mittelfläche in halber Dicke; Vorder- und Hinterkante parallel zur Wand (Abstände senkrecht zur Wand),
+    // Seitenkanten wahlweise rechtwinklig zur Wand oder parallel zur Brückenachse (Parallelogramm, B entlang der Wandachse)
+    const uV = -m.bpLv, uH = tw + m.bpLh;
+    let bpEcken;                                                                  // Grundriss der Bodenplatte im Modellsystem
+    if (schief && m.bpForm === "achse") {
+      const P = (s, u) => [s * B / 2 * qW[0] + u / cp, s * B / 2 * qW[1]];      // Seitenkante durch ±B/2 an der Wandvorderseite, parallel zu X
+      bpEcken = [P(-1, uV), P(-1, uH), P(1, uH), P(1, uV)];
+      S.push(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], bpEcken, { grund: true }));
+    } else {
+      const poly = R(uV, uH, -B / 2, B / 2);
+      bpEcken = poly.map(([u, v]) => G([u, v, 0]).slice(0, 2));
+      S.push(neu("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], poly, { grund: true }));
+    }
+    // Widerlagerwand: Mittelebene u = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante
+    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw)));
     if (bw > B + 1e-9) hinweise.push("Die Widerlagerwand ist breiter als die Bodenplatte.");
 
     if (m.kwAn === "ja") {
       if (!(m.kwT > 0 && m.kwH > 0)) return { fehler: "Kammerwand: Dicke und Höhe müssen größer als 0 sein." };
-      // Mittelebene: bündig = Rückseite der Kammerwand in der Rückseite der Widerlagerwand (x = tw); sonst eingegeben; leer: Wandmitte
+      // Mittelebene: bündig = Rückseite der Kammerwand in der Rückseite der Widerlagerwand (u = tw); sonst eingegeben; leer: Wandmitte
       const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;
-      S.push(new Schale("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF + hw, dF + hw + m.kwH)));
+      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF + hw, dF + hw + m.kwH)));
       if (xm - m.kwT / 2 < -1e-9 || xm + m.kwT / 2 > tw + 1e-9) hinweise.push("Die Kammerwand liegt nicht vollständig auf der Widerlagerwand.");
       if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – am Wandkopf exzentrisch koppeln.`);
     }
@@ -243,18 +289,22 @@ class Widerlager {
       if (!(m.fwL > 0 && m.fwT > 0 && m.fwH1 > 0 && m.fwH2 >= 0)) return { fehler: "Flügelwand: Länge, Dicke und Höhe am Anschluss müssen größer als 0 sein, die Endhöhe ≥ 0." };
       if (!(m.fwW >= 0 && m.fwW < 90)) return { fehler: "Flügelwand: Winkel zwischen 0° und 90° eingeben." };
       const xA = Number.isFinite(m.fwX) ? m.fwX : tw, a = m.fwW * Math.PI / 180, tf = m.fwT;
+      const dPhi = m.fwBezug === "achse" ? phi : 0;                               // Winkelbezug: Wandnormale oder Brückenachse
       for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
-        const d = [Math.cos(a), s * Math.sin(a), 0], nin = [Math.sin(a), -s * Math.cos(a), 0];      // Richtung und Normale zur Mitte hin
+        const name = `Flügelwand ${s > 0 ? "+Y" : "−Y"}`, th = s * a + dPhi;       // Richtung im wandbezogenen System
+        if (Math.cos(th) < 0.05) return { fehler: `${name}: Die Flügelrichtung verläuft nahezu parallel zur Wand oder nach vorn (Winkel zur Wandnormalen ${fmt(Math.abs(th) * 180 / Math.PI, 1)}°). Winkel bzw. Bezug ändern.` };
+        const d = [Math.cos(th), Math.sin(th), 0], nin = [s * Math.sin(th), -s * Math.cos(th), 0];  // Richtung und Normale zur Mitte hin
         const M0 = [xA + tf / 2 * nin[0], s * bw / 2 + tf / 2 * nin[1], 0];                         // Mittellinie: Außenkante um t/2 nach innen
         const s0 = Math.min(0, (tw / 2 - M0[0]) / d[0]);                                            // Beginn an der Mittelebene der Widerlagerwand
         const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2;
         const poly = [[s0, b], [m.fwL, b], [m.fwL, h2], [0, h1]];
         if (s0 < -1e-9) poly.push([s0, h1]);
-        S.push(new Schale(`Flügelwand ${s > 0 ? "+Y" : "−Y"}`, tf, M0, d, [0, 0, 1], poly,
+        S.push(neu(name, tf, M0, d, [0, 0, 1], poly,
           s0 < -1e-9 ? { ersatz: { i: poly.length - 1, N: [-1, 0, 0], d: -tw / 2 } } : {}));       // Volumen beginnt an der Mittelebene der Wand
+        if (dPhi !== 0 && s * th < -1e-9) hinweise.push(`${name}: Der Flügel ist gegenüber der Wandnormalen nach innen geneigt (spitzer Winkel zur Wand).`);
         for (const f of [-1, 1]) {
-          const E = [M0[0] + m.fwL * d[0] + f * tf / 2 * nin[0], M0[1] + m.fwL * d[1] + f * tf / 2 * nin[1]];
-          if (Math.abs(E[1]) > B / 2 + 1e-9 || E[0] > tw + m.bpLh + 1e-9) { hinweise.push(`Flügelwand ${s > 0 ? "+Y" : "−Y"}: Das Ende ragt über die Bodenplatte hinaus.`); break; }
+          const E = G([M0[0] + m.fwL * d[0] + f * tf / 2 * nin[0], M0[1] + m.fwL * d[1] + f * tf / 2 * nin[1], 0]);
+          if (!Widerlager._imPolygon(E, bpEcken, 1e-7)) { hinweise.push(`${name}: Das Ende ragt über die Bodenplatte hinaus.`); break; }
         }
       }
     }
@@ -768,18 +818,33 @@ class ModellSeite {
 
 /** Reiter „Widerlager“ */
 class ModellierungSeite extends ModellSeite {
-  static FELDER = ["mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
+  static FELDER = ["mo-swW", "mo-swEinh", "mo-bpForm", "mo-fwBezug", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
     "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl",
     "mo-zachse", "mo-sofHmin", "mo-sofTol", "mo-sofMesh", "mo-sofGdiv"];
 
   constructor() {
     super({ p: "mo-", sektion: "modellierung", schluessel: "modellierung-slots-2", felder: ModellierungSeite.FELDER, beispiel: ModellierungSeite.BEISPIEL,
       rechner: m => Widerlager.berechne(m), info: "modWiderlager", erkennung: "bpB" });
+    // Einheitenwechsel gon ↔ Grad: eingegebenen Kreuzungswinkel umrechnen, damit die Geometrie gleich bleibt
+    this.id("swEinh").addEventListener("change", () => {
+      const e = this.id("swEinh").value, w = this.id("swW"), v = parseFloat(w.value);
+      if (Number.isFinite(v) && this._swEinh && this._swEinh !== e) {
+        w.value = String(+(e === "grad" ? v * 0.9 : v / 0.9).toFixed(6));
+        this.aktualisiere();
+      }
+      this._swEinh = e;
+    });
+  }
+
+  /** Laden merkt sich zusätzlich die Winkeleinheit (für die Umrechnung beim Einheitenwechsel). */
+  lade(m) {
+    super.lade(m);
+    this._swEinh = this.id("swEinh").value;
   }
 
   /** Parameter (Schlüssel ohne Präfix) */
   static BEISPIEL() {
-    return { bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
+    return { swW: 100, swEinh: "gon", bpForm: "wand", fwBezug: "wand", bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
       fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
       zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
