@@ -301,9 +301,10 @@ class Widerlager {
 
   static berechne(m) {
     const ueber = m.bpModus === "ueberstand";                                    // Bodenplatte aus Überständen über die aufgehenden Bauteile
-    const pflicht = ueber ? ["bpD", "wwT", "wwH", "wwB"] : ["bpB", "bpD", "bpLv", "bpLh", "wwT", "wwH", "wwB"];
+    const pflicht = ueber ? ["bpD", "wwT", "wwH", "wwB"] : ["bpD", "bpLv", "bpLh", "wwT", "wwH", "wwB", ...(m.bpMittig ? ["bpB"] : [])];
     if (pflicht.some(k => !(m[k] > 0))) return { fehler: "Bodenplatte und Widerlagerwand: alle Maße müssen größer als 0 sein." };
     if (ueber && !["bpUeS", "bpUeV", "bpUeH"].every(k => m[k] >= 0)) return { fehler: "Bodenplatte: Überstände seitlich, vorne und hinten ≥ 0 eingeben." };
+    if (!ueber && !m.bpMittig && !["bpRandM", "bpRandP"].every(k => m[k] >= 0)) return { fehler: "Bodenplatte: Randüberstände –Y und +Y ≥ 0 eingeben." };
     if (!(m.gamma > 0)) return { fehler: "Wichte des Betons muss größer als 0 sein." };
     const hinweise = [], info = [], dF = m.bpD, tw = m.wwT, hw = m.wwH, bw = m.wwB, R = Bauwerk.rechteck;
 
@@ -317,21 +318,36 @@ class Widerlager {
       { grund: o.grund, ersatz: o.ersatz ? [].concat(o.ersatz).map(e => ({ i: e.i, N: G(e.N), d: e.d })) : null });
     if (schief && Math.abs(phi) > 45 * Math.PI / 180 + 1e-9) hinweise.push(`Starke Schiefwinkligkeit (Abweichung vom rechten Winkel ${fmt(Math.abs(phi) * 180 / Math.PI, 1)}°) – Geometrie und Anschlüsse prüfen.`);
 
-    // Schiefwinkliges Widerlager: Die Stirnflächen der Wände (Widerlagerwand, Kammerwand) liegen parallel zur Brückenachse in
-    // y = yE(±1); yE geht durch die Enden der Wandmittelfläche (Breite bw entlang der Wandachse in der Mittelebene).
-    // vEnde(s, u): Lage v der Stirnfläche s im Wandabstand u; Flügel schließen mit ihrer Außenkante an diese Stirnfläche an.
-    const yE = s => -tw / 2 * sp + s * bw / 2 * cp, vEnde = (s, u) => (yE(s) + u * sp) / cp;
-    const stirn = schief ? [{ i: 1, N: [-sp, cp, 0], d: yE(1) }, { i: 3, N: [sp, -cp, 0], d: -yE(-1) }] : null;   // Kanten 1/3 = Wandenden (Rechteck)
+    // Schiefwinkliges Widerlager: Die Wandenden (Widerlagerwand, Kammerwand) stehen rechtwinklig zur Wandachse (wie in SOFiSTiK),
+    // nicht parallel zur Brückenachse. vEnde(s): v-Lage der Wandecke s (±1) in wandbezogenen Koordinaten; Flügel schließen mit
+    // ihrer Außenkante an diese Ecke an.
+    // Wandenden: Wo ein Flügel anliegt, endet die Wand an der Schnittlinie mit der Außenkante des Flügels (Ersatzebene der Wand);
+    // sonst bleibt das Wandende rechtwinklig zur Wandachse. Die Ersatzebene gilt nur, wenn die Außenkante die Wand kürzt.
+    const endeEbene = { 1: null, "-1": null }, xA0 = Number.isFinite(m.fwX) ? m.fwX : tw;
+    if (m.fwAn !== "keine" && Number.isFinite(m.fwW) && m.fwW >= 0 && m.fwW < 90) {
+      for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
+        const th = s * m.fwW * Math.PI / 180 + phi, du = Math.cos(th), dv = Math.sin(th);
+        if (du < 0.05) continue;
+        const C = [xA0, s * bw / 2], vAt = u => C[1] + (u - C[0]) * dv / du;     // Außenkante des Flügels in wandbezogenen Koordinaten
+        if (!(s * vAt(0) < bw / 2 - 1e-9 && s * vAt(tw) < bw / 2 - 1e-9)) continue;
+        const nrm = [-dv, du], cen = (tw / 2 - C[0]) * nrm[0] - C[1] * nrm[1], sg = cen > 0 ? -1 : 1;   // Normale zur Wandmitte hin (Wand bleibt erhalten)
+        const N = [sg * nrm[0], sg * nrm[1], 0];
+        endeEbene[s] = { i: s > 0 ? 1 : 3, N, d: N[0] * C[0] + N[1] * C[1] };
+      }
+    }
+    const wandEnden = [endeEbene[1], endeEbene[-1]].filter(Boolean).map(e => ({ i: e.i, N: e.N, d: e.d }));
+    // v-Lage des Wandendes an der Stelle u (wandbezogen)
+    const vEnde = (s, u) => { const e = endeEbene[s]; return e ? (e.d - e.N[0] * u) / e.N[1] : s * bw / 2; };
 
     const S = [];                                                                 // aufgehende Bauteile; die Bodenplatte wird am Ende vorangestellt
-    // Widerlagerwand: Mittelebene u = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante; Stirnflächen parallel zur Brückenachse
-    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw), { ersatz: stirn }));
+    // Widerlagerwand: Mittelebene u = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante; Wandenden rechtwinklig zur Wandachse
+    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw), { ersatz: wandEnden }));
 
     if (m.kwAn === "ja") {
       if (!(m.kwT > 0 && m.kwH > 0)) return { fehler: "Kammerwand: Dicke und Höhe müssen größer als 0 sein." };
       // Mittelebene: bündig = Rückseite der Kammerwand in der Rückseite der Widerlagerwand (u = tw); sonst eingegeben; leer: Wandmitte
       const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;
-      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(vEnde(-1, xm), vEnde(1, xm), dF + hw, dF + hw + m.kwH), { ersatz: stirn }));
+      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF + hw, dF + hw + m.kwH), { ersatz: wandEnden }));
       if (xm - m.kwT / 2 < -1e-9 || xm + m.kwT / 2 > tw + 1e-9) hinweise.push("Die Kammerwand liegt nicht vollständig auf der Widerlagerwand.");
       if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – am Wandkopf exzentrisch koppeln.`);
     }
@@ -371,9 +387,13 @@ class Widerlager {
       const us = fuss.map(uvon), ys = fuss.map(p => p[1]);
       uV = Math.min(...us) - m.bpUeV; uH = Math.max(...us) + m.bpUeH;
       yMin = Math.min(...ys) - m.bpUeS; yMax = Math.max(...ys) + m.bpUeS;
-    } else {
+    } else if (m.bpMittig) {                                                      // mittig: Breite B symmetrisch zur Wandmitte
       uV = -m.bpLv; uH = tw + m.bpLh; yMin = -m.bpB / 2 * cp; yMax = m.bpB / 2 * cp;
       if (bw > m.bpB + 1e-9) hinweise.push("Die Widerlagerwand ist breiter als die Bodenplatte.");
+    } else {                                                                      // nicht mittig: Randüberstände ab den äußeren Kanten der Bauteile
+      uV = -m.bpLv; uH = tw + m.bpLh;
+      const ys = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben]; }).map(p => p[1]);
+      yMin = Math.min(...ys) - m.bpRandM; yMax = Math.max(...ys) + m.bpRandP;
     }
     const P = (y, u) => [(u + y * sp) / cp, y];                                   // Schnitt der Wandparallelen u mit der Geraden y = konst.
     const bpEcken = [P(yMin, uV), P(yMin, uH), P(yMax, uH), P(yMax, uV)];         // Grundriss der Bodenplatte im Modellsystem
@@ -391,9 +411,10 @@ class Widerlager {
     K(masse, [L(uV, ecke[0][1], 0), L(0, vEnde(-1, 0), 0), L(tw, vEnde(-1, tw), 0), L(uH, ecke[1][1], 0)], L(0, -1, 0), "grundriss",
       [["Vorsprung vor der Wand", ueber ? "bpUeV" : "bpLv"], ["Dicke Widerlagerwand", "wwT"], ["Bodenplatte hinter der Wand", ueber ? "bpUeH" : "bpLh"]],
       ["Bodenplatte senkrecht zur Wand", null], [L(uV, vS, 0)]);
-    K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, -bw / 2, 0), L(tw / 2, bw / 2, 0), L(uV, ecke[3][1], 0)], L(-1, 0, 0), "grundriss",
-      [["Bodenplatte seitlich (−Y)", ueber ? "bpUeS" : "bpB"], ["Breite Widerlagerwand", "wwB"], ["Bodenplatte seitlich (+Y)", ueber ? "bpUeS" : "bpB"]],
-      ["Bodenplatte entlang der Vorderkante", ueber ? null : "bpB"]);
+    const fM = ueber ? "bpUeS" : m.bpMittig ? "bpB" : "bpRandM", fP = ueber ? "bpUeS" : m.bpMittig ? "bpB" : "bpRandP";
+    K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, vEnde(-1, tw / 2), 0), L(tw / 2, vEnde(1, tw / 2), 0), L(uV, ecke[3][1], 0)], L(-1, 0, 0), "grundriss",
+      [["Bodenplatte seitlich (−Y)", fM], ["Breite Widerlagerwand", "wwB"], ["Bodenplatte seitlich (+Y)", fP]],
+      ["Bodenplatte entlang der Vorderkante", !ueber && m.bpMittig ? "bpB" : null]);
     const v0 = vEnde(-1, 0), hPkt = [L(0, v0, 0), L(0, v0, dF), L(0, v0, dF + hw)], hAbs = [["Dicke Bodenplatte", "bpD"], ["Höhe Widerlagerwand", "wwH"]];
     if (m.kwAn === "ja") {
       const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2, zk = dF + hw + m.kwH;
@@ -540,7 +561,7 @@ class ModellZeichnung {
  * Ziehen = drehen, Mausrad/Zwei-Finger-Geste = zoomen, Doppelklick = zurücksetzen. Z zeigt nach oben.
  */
 class Modell3D {
-  static STANDARD = { az: -35 * Math.PI / 180, el: 25 * Math.PI / 180, zoom: 1 };
+  static STANDARD = { az: -35 * Math.PI / 180, el: 25 * Math.PI / 180, zoom: 1, px: 0, py: 0 };   // px, py: Verschiebung in CSS-Pixeln
 
   constructor(canvas) {
     this.cv = canvas; this.erg = null; this.sel = null; this.nummern = false; this.modus = "volumen"; this.sichtbar = {}; this.zachse = "x";
@@ -570,7 +591,7 @@ class Modell3D {
     const alle = erg.koerper.flatMap(k => k.punkte), mid = i => (Math.min(...alle.map(p => p[i])) + Math.max(...alle.map(p => p[i]))) / 2;
     const c = [mid(0), mid(1), mid(2)], R = Math.max(...alle.map(p => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]))) || 1;
     const sk = Math.min(w, h) / (2 * R * 1.12) * this.zoom;
-    const P = p => { const k = this._kam(p[0] - c[0], p[1] - c[1], p[2] - c[2]); return { x: w / 2 + k.u * sk, y: h / 2 - k.s * sk, d: k.d }; };
+    const P = p => { const k = this._kam(p[0] - c[0], p[1] - c[1], p[2] - c[2]); return { x: w / 2 + this.px + k.u * sk, y: h / 2 + this.py - k.s * sk, d: k.d }; };
     const ca = Math.cos(this.az), sa = Math.sin(this.az), ce = Math.cos(this.el), se = Math.sin(this.el);
 
     // Körper: Gründung zuerst, übrige von hinten nach vorn
@@ -739,12 +760,21 @@ class Modell3D {
     }
   }
 
+  /**
+   * Bedienung: Linksklick ziehen = drehen; mittlere Maustaste ziehen = verschieben; Strg + Mausrad = zoomen (ohne Strg scrollt
+   * die Seite); zwei Finger = zoomen; Doppelklick = zurücksetzen. Mittlere Taste blockiert den Browser-Autoscroll.
+   */
   _ereignisse() {
     const zeiger = new Map();
     let abstand = 0, bewegt = 0;                                          // bewegt: Zeigerweg seit pointerdown (Klick ↔ Drehen)
     const d2 = () => { const [a, b] = [...zeiger.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    this.cv.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });
+    this.cv.addEventListener("auxclick", e => e.preventDefault());
     this.cv.addEventListener("pointerdown", e => {
-      zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.cv.setPointerCapture(e.pointerId);
+      if (e.button !== 0 && e.button !== 1) return;
+      if (e.button === 1) e.preventDefault();
+      zeiger.set(e.pointerId, { x: e.clientX, y: e.clientY, mitte: e.button === 1 });
+      this.cv.setPointerCapture(e.pointerId);
       if (zeiger.size === 1) bewegt = 0;
       if (zeiger.size === 2) { abstand = d2(); bewegt = Infinity; }
     });
@@ -753,12 +783,14 @@ class Modell3D {
       const dx = e.clientX - z.x, dy = e.clientY - z.y; z.x = e.clientX; z.y = e.clientY;
       bewegt += Math.abs(dx) + Math.abs(dy);
       if (zeiger.size === 2) { const n = d2(); if (abstand > 0) this.zoom = Math.max(0.3, Math.min(6, this.zoom * n / abstand)); abstand = n; }
-      else { this.az += dx * 0.01; this.el = Math.max(-1.5, Math.min(1.5, this.el + dy * 0.01)); }
+      else if (z.mitte) { this.px += dx; this.py += dy; }                                   // mittlere Taste: verschieben
+      else { this.az += dx * 0.01; this.el = Math.max(-1.5, Math.min(1.5, this.el + dy * 0.01)); }   // links: drehen
       this.zeichne();
     });
     const ende = e => { zeiger.delete(e.pointerId); abstand = 0; };
     this.cv.addEventListener("pointerup", e => {
-      const klick = zeiger.has(e.pointerId) && zeiger.size === 1 && bewegt < 4;   // kurzer Klick ohne Drehen: Maß anwählen
+      const z = zeiger.get(e.pointerId);
+      const klick = !!z && !z.mitte && zeiger.size === 1 && bewegt < 4;   // kurzer Linksklick ohne Drehen: Maß anwählen
       ende(e);
       if (!klick || !this.massAn) return;
       const i = this._trefferBei(...this._pos(e));
@@ -766,7 +798,9 @@ class Modell3D {
     });
     this.cv.addEventListener("pointercancel", ende);
     this.cv.addEventListener("pointerleave", () => { if (!zeiger.size && this.hover !== null) { this.hover = null; this.zeichne(); } });
+    // Mausrad: nur mit Strg zoomen; ohne Strg bleibt das Scrollen der Seite erhalten
     this.cv.addEventListener("wheel", e => {
+      if (!e.ctrlKey) return;
       e.preventDefault(); this.zoom = Math.max(0.3, Math.min(6, this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); this.zeichne();
     }, { passive: false });
     this.cv.addEventListener("dblclick", () => this.zuruecksetzen());
@@ -1094,7 +1128,7 @@ class ModellSeite {
 
 /** Reiter „Widerlager“ */
 class ModellierungSeite extends ModellSeite {
-  static FELDER = ["mo-swW", "mo-swEinh", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
+  static FELDER = ["mo-swW", "mo-swEinh", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpMittig", "mo-bpRandM", "mo-bpRandP", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
     "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl",
     "mo-zachse", "mo-sofHmin", "mo-sofTol", "mo-sofMesh", "mo-sofGdiv"];
 
@@ -1120,7 +1154,7 @@ class ModellierungSeite extends ModellSeite {
 
   /** Parameter (Schlüssel ohne Präfix) */
   static BEISPIEL() {
-    return { swW: 100, swEinh: "gon", bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
+    return { swW: 100, swEinh: "gon", bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpMittig: true, bpRandM: 0.5, bpRandP: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
       fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
       zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
