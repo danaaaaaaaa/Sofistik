@@ -130,8 +130,8 @@
 
         <!-- Ansicht: 3D, Gruppen, Zeichnungen -->
         <div class="pane aktiv" data-pane="ansicht">
-          <canvas id="mo-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
-        <p class="hinweis">3D: Linke Maustaste ziehen = drehen, mittlere Maustaste (Mausrad) ziehen = verschieben, Strg + Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen. Maß anklicken = zugehöriges Eingabefeld.
+          <div style="height:340px; min-height:200px; resize:vertical; overflow:hidden; position:relative" title="Untere Ecke ziehen = Fensterhöhe ändern"><canvas id="mo-3d" style="display:block; width:100%; height:100%; touch-action:none; cursor:grab"></canvas></div>
+        <p class="hinweis">3D: Linke Maustaste ziehen = drehen, mittlere Maustaste (Mausrad) ziehen = verschieben, Strg + Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen. Maß anklicken = zugehöriges Eingabefeld. Fensterhöhe: untere rechte Ecke ziehen.
           <button type="button" data-ansicht3d="-35,25">Isometrie</button> <button type="button" data-ansicht3d="0,90">Grundriss</button>
           <button type="button" data-ansicht3d="0,0">Vorn (X–Z)</button> <button type="button" data-ansicht3d="90,0">Seite (Y–Z)</button>
           <select id="mo-darst"><option value="volumen">Volumenkörper (Mittelfläche ± t/2)</option><option value="flaeche">Mittelflächen</option></select>
@@ -235,8 +235,8 @@
 
         <!-- Ansicht: 3D, Gruppen, Zeichnungen -->
         <div class="pane aktiv" data-pane="ansicht">
-          <canvas id="ra-3d" style="height:340px; touch-action:none; cursor:grab"></canvas>
-        <p class="hinweis">3D: Linke Maustaste ziehen = drehen, mittlere Maustaste (Mausrad) ziehen = verschieben, Strg + Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen. Maß anklicken = zugehöriges Eingabefeld.
+          <div style="height:340px; min-height:200px; resize:vertical; overflow:hidden; position:relative" title="Untere Ecke ziehen = Fensterhöhe ändern"><canvas id="ra-3d" style="display:block; width:100%; height:100%; touch-action:none; cursor:grab"></canvas></div>
+        <p class="hinweis">3D: Linke Maustaste ziehen = drehen, mittlere Maustaste (Mausrad) ziehen = verschieben, Strg + Mausrad bzw. zwei Finger = zoomen, Doppelklick = zurücksetzen. Maß anklicken = zugehöriges Eingabefeld. Fensterhöhe: untere rechte Ecke ziehen.
           <button type="button" data-ansicht3d="-35,25">Isometrie</button> <button type="button" data-ansicht3d="0,90">Grundriss</button>
           <button type="button" data-ansicht3d="0,0">Vorn (X–Z)</button> <button type="button" data-ansicht3d="90,0">Seite (Y–Z)</button>
           <select id="ra-darst"><option value="volumen">Volumenkörper (Mittelfläche ± t/2)</option><option value="flaeche">Mittelflächen</option></select>

@@ -321,14 +321,16 @@ class Widerlager {
     // Schiefwinkliges Widerlager: Die Wandenden (Widerlagerwand, Kammerwand) stehen rechtwinklig zur Wandachse (wie in SOFiSTiK),
     // nicht parallel zur Brückenachse. vEnde(s): v-Lage der Wandecke s (±1) in wandbezogenen Koordinaten; Flügel schließen mit
     // ihrer Außenkante an diese Ecke an.
-    // Wandenden: Wo ein Flügel anliegt, endet die Wand auf beiden Seiten an der Außenkante des Flügels (Ersatzebene der Wand),
-    // sonst bleibt das Wandende rechtwinklig zur Wandachse.
+    // Wandenden: Kürzt die Außenkante eines Flügels die Wand (in der Mittelebene und damit über die ganze Wanddicke), endet die
+    // Wand an dieser Außenkante (Ersatzebene; Mittelfläche und Volumen gleich). Sonst bleibt das Wandende rechtwinklig zur Wandachse.
     const endeEbene = { 1: null, "-1": null }, xA0 = Number.isFinite(m.fwX) ? m.fwX : tw;
     if (m.fwAn !== "keine" && Number.isFinite(m.fwW) && m.fwW >= 0 && m.fwW < 90) {
       for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
         const th = s * m.fwW * Math.PI / 180 + phi, du = Math.cos(th), dv = Math.sin(th);
         if (du < 0.05) continue;
         const C = [xA0, s * bw / 2];                                              // Außenkante des Flügels: Punkt an der Wandecke, Richtung d
+        const vMitte = C[1] + (tw / 2 - C[0]) * dv / du;                          // Lage der Außenkante in der Wandmittelebene
+        if (!(s * vMitte < bw / 2 - 1e-9)) continue;                              // kürzt die Außenkante die Wand nicht, bleibt das Wandende rechtwinklig
         const nrm = [-dv, du], cen = (tw / 2 - C[0]) * nrm[0] - C[1] * nrm[1], sg = cen > 0 ? -1 : 1;   // Normale zur Wandmitte hin (Wand bleibt erhalten)
         const N = [sg * nrm[0], sg * nrm[1], 0];
         endeEbene[s] = { i: s > 0 ? 1 : 3, N, d: N[0] * C[0] + N[1] * C[1] };
@@ -340,13 +342,13 @@ class Widerlager {
 
     const S = [];                                                                 // aufgehende Bauteile; die Bodenplatte wird am Ende vorangestellt
     // Widerlagerwand: Mittelebene u = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante; Wandenden rechtwinklig zur Wandachse
-    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF / 2, dF + hw), { ersatz: wandEnden }));
+    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(vEnde(-1, tw / 2), vEnde(1, tw / 2), dF / 2, dF + hw), { ersatz: wandEnden }));
 
     if (m.kwAn === "ja") {
       if (!(m.kwT > 0 && m.kwH > 0)) return { fehler: "Kammerwand: Dicke und Höhe müssen größer als 0 sein." };
       // Mittelebene: bündig = Rückseite der Kammerwand in der Rückseite der Widerlagerwand (u = tw); sonst eingegeben; leer: Wandmitte
       const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;
-      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(-bw / 2, bw / 2, dF + hw, dF + hw + m.kwH), { ersatz: wandEnden }));
+      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(vEnde(-1, xm), vEnde(1, xm), dF + hw, dF + hw + m.kwH), { ersatz: wandEnden }));
       if (xm - m.kwT / 2 < -1e-9 || xm + m.kwT / 2 > tw + 1e-9) hinweise.push("Die Kammerwand liegt nicht vollständig auf der Widerlagerwand.");
       if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – am Wandkopf exzentrisch koppeln.`);
     }
