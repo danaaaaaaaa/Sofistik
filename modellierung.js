@@ -780,12 +780,16 @@ class ModellSeite {
    *   p: Präfix der Element-IDs (z. B. "mo-"), erkennung: Parameter, an dem ein gespeichertes Modell erkannt wird
    */
   constructor(o) {
-    Object.assign(this, { p: o.p, sektion: o.sektion, felder: o.felder, beispiel: o.beispiel, rechner: o.rechner, infoKey: o.info });
+    // Nur Felder verwenden, die im HTML vorhanden sind: Passen index.html und modellierung.js nicht zueinander (z. B. alte Datei
+    // im Browser-Cache), startet das Modul trotzdem; fehlende Felder werden in der Konsole gemeldet und mit dem Beispielwert gerechnet.
+    const fehlend = o.felder.filter(id => !document.getElementById(id));
+    if (fehlend.length) console.warn(`Modellierung (${o.p}): Eingabefelder fehlen im HTML und werden übergangen: ${fehlend.join(", ")}`);
+    Object.assign(this, { p: o.p, sektion: o.sektion, felder: o.felder.filter(id => !fehlend.includes(id)), beispiel: o.beispiel, rechner: o.rechner, infoKey: o.info });
     this.zeichnung = new ModellZeichnung(this.id("grundriss"), this.id("ansicht"));
     this.sel = null; this.sichtbar = {};                          // sichtbar: Gruppenname → ein/aus (Standard: ein)
     this.ansicht3d = new Modell3D(this.id("3d"));
-    this.id("3d-nr").addEventListener("input", e => { this.ansicht3d.nummern = e.target.checked; this.ansicht3d.zeichne(); });
-    this.id("darst").addEventListener("input", e => { this.ansicht3d.modus = e.target.value; this.ansicht3d.zeichne(); });
+    this._on("3d-nr", "input", e => { this.ansicht3d.nummern = e.target.checked; this.ansicht3d.zeichne(); });
+    this._on("darst", "input", e => { this.ansicht3d.modus = e.target.value; this.ansicht3d.zeichne(); });
     // Maßketten in der 3D-Ansicht: ein/aus, Auswahl, Klick auf ein Maß springt zum zugehörigen Eingabefeld
     const massAn = this.id("3d-mass"), massArt = this.id("3d-massart");
     if (massAn) {
@@ -800,16 +804,16 @@ class ModellSeite {
     document.querySelectorAll(`#tab-${this.sektion} [data-ansicht3d]`).forEach(b => b.addEventListener("click", () => {
       const [az, el] = b.dataset.ansicht3d.split(",").map(Number); this.ansicht3d.zoom = 1; this.ansicht3d.ansicht(az, el);
     }));
-    this.felder.forEach(id => document.getElementById(id).addEventListener("input", () => this.aktualisiere()));
+    this.felder.forEach(id => this._on(id, "input", () => this.aktualisiere(), true));
     this._reiter();
-    this.id("gruppen-kopieren").addEventListener("click", () => this._kopiereGruppen());
-    this.id("beispiel").addEventListener("click", () => { this.lade(this.beispiel()); this.aktualisiere(); });
-    this.id("alle-punkte").addEventListener("click", () => this._kopiere(null, "punkte"));
-    this.id("alle-flaechen").addEventListener("click", () => this._kopiere(null, "flaechen"));
-    this.id("alle-komplett").addEventListener("click", () => this._kopiere(null, "komplett"));
-    this.id("tabellen").addEventListener("click", e => this._klick(e));
-    this.id("gruppen").addEventListener("input", e => this._gruppeSchalten(e));
-    this.id("gruppen").addEventListener("click", e => this._gruppenKnopf(e));
+    this._on("gruppen-kopieren", "click", () => this._kopiereGruppen());
+    this._on("beispiel", "click", () => { this.lade(this.beispiel()); this.aktualisiere(); });
+    this._on("alle-punkte", "click", () => this._kopiere(null, "punkte"));
+    this._on("alle-flaechen", "click", () => this._kopiere(null, "flaechen"));
+    this._on("alle-komplett", "click", () => this._kopiere(null, "komplett"));
+    this._on("tabellen", "click", e => this._klick(e));
+    this._on("gruppen", "input", e => this._gruppeSchalten(e));
+    this._on("gruppen", "click", e => this._gruppenKnopf(e));
     window.addEventListener("resize", () => { if (document.getElementById("tab-" + this.sektion).classList.contains("aktiv")) this.aktualisiere(); });
     this.speicher = new ModellSpeicher(this.id("slots"), o.schluessel, 6, {
       holen: () => this.modell(),
@@ -871,9 +875,16 @@ class ModellSeite {
   /** Element mit dem Präfix dieser Seite */
   id(name) { return document.getElementById(this.p + name); }
 
+  /** Ereignis an ein Element hängen; fehlt das Element (index.html und Skript passen nicht zueinander), wird nur gewarnt. */
+  _on(name, ereignis, fn, voll = false) {
+    const e = voll ? document.getElementById(name) : this.id(name);
+    if (!e) { console.warn(`Modellierung: Element ${voll ? name : this.p + name} fehlt im HTML.`); return; }
+    e.addEventListener(ereignis, fn);
+  }
+
   /** Liest alle Felder; leere Zahlenfelder ergeben NaN. */
   modell() {
-    const m = {};
+    const m = { ...this.beispiel() };                                  // Grundwerte für Felder, die im HTML fehlen
     for (const id of this.felder) {
       const e = document.getElementById(id), k = id.slice(3);
       m[k] = e.type === "checkbox" ? e.checked : e.type === "text" ? e.value.trim() : e.tagName === "SELECT" ? e.value : (e.value === "" ? NaN : parseFloat(e.value));
@@ -1091,7 +1102,7 @@ class ModellierungSeite extends ModellSeite {
     super({ p: "mo-", sektion: "modellierung", schluessel: "modellierung-slots-2", felder: ModellierungSeite.FELDER, beispiel: ModellierungSeite.BEISPIEL,
       rechner: m => Widerlager.berechne(m), info: "modWiderlager", erkennung: "bpB" });
     // Einheitenwechsel gon ↔ Grad: eingegebenen Kreuzungswinkel umrechnen, damit die Geometrie gleich bleibt
-    this.id("swEinh").addEventListener("change", () => {
+    this._on("swEinh", "change", () => {
       const e = this.id("swEinh").value, w = this.id("swW"), v = parseFloat(w.value);
       if (Number.isFinite(v) && this._swEinh && this._swEinh !== e) {
         w.value = String(+(e === "grad" ? v * 0.9 : v / 0.9).toFixed(6));
@@ -1104,7 +1115,7 @@ class ModellierungSeite extends ModellSeite {
   /** Laden merkt sich zusätzlich die Winkeleinheit (für die Umrechnung beim Einheitenwechsel). */
   lade(m) {
     super.lade(m);
-    this._swEinh = this.id("swEinh").value;
+    this._swEinh = this.id("swEinh") ? this.id("swEinh").value : "gon";
   }
 
   /** Parameter (Schlüssel ohne Präfix) */
