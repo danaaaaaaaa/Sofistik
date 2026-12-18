@@ -321,15 +321,14 @@ class Widerlager {
     // Schiefwinkliges Widerlager: Die Wandenden (Widerlagerwand, Kammerwand) stehen rechtwinklig zur Wandachse (wie in SOFiSTiK),
     // nicht parallel zur Brückenachse. vEnde(s): v-Lage der Wandecke s (±1) in wandbezogenen Koordinaten; Flügel schließen mit
     // ihrer Außenkante an diese Ecke an.
-    // Wandenden: Wo ein Flügel anliegt, endet die Wand an der Schnittlinie mit der Außenkante des Flügels (Ersatzebene der Wand);
-    // sonst bleibt das Wandende rechtwinklig zur Wandachse. Die Ersatzebene gilt nur, wenn die Außenkante die Wand kürzt.
+    // Wandenden: Wo ein Flügel anliegt, endet die Wand auf beiden Seiten an der Außenkante des Flügels (Ersatzebene der Wand),
+    // sonst bleibt das Wandende rechtwinklig zur Wandachse.
     const endeEbene = { 1: null, "-1": null }, xA0 = Number.isFinite(m.fwX) ? m.fwX : tw;
     if (m.fwAn !== "keine" && Number.isFinite(m.fwW) && m.fwW >= 0 && m.fwW < 90) {
       for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
         const th = s * m.fwW * Math.PI / 180 + phi, du = Math.cos(th), dv = Math.sin(th);
         if (du < 0.05) continue;
-        const C = [xA0, s * bw / 2], vAt = u => C[1] + (u - C[0]) * dv / du;     // Außenkante des Flügels in wandbezogenen Koordinaten
-        if (!(s * vAt(0) < bw / 2 - 1e-9 && s * vAt(tw) < bw / 2 - 1e-9)) continue;
+        const C = [xA0, s * bw / 2];                                              // Außenkante des Flügels: Punkt an der Wandecke, Richtung d
         const nrm = [-dv, du], cen = (tw / 2 - C[0]) * nrm[0] - C[1] * nrm[1], sg = cen > 0 ? -1 : 1;   // Normale zur Wandmitte hin (Wand bleibt erhalten)
         const N = [sg * nrm[0], sg * nrm[1], 0];
         endeEbene[s] = { i: s > 0 ? 1 : 3, N, d: N[0] * C[0] + N[1] * C[1] };
@@ -387,8 +386,11 @@ class Widerlager {
       const us = fuss.map(uvon), ys = fuss.map(p => p[1]);
       uV = Math.min(...us) - m.bpUeV; uH = Math.max(...us) + m.bpUeH;
       yMin = Math.min(...ys) - m.bpUeS; yMax = Math.max(...ys) + m.bpUeS;
-    } else if (m.bpMittig) {                                                      // mittig: Breite B symmetrisch zur Wandmitte
-      uV = -m.bpLv; uH = tw + m.bpLh; yMin = -m.bpB / 2 * cp; yMax = m.bpB / 2 * cp;
+    } else if (m.bpMittig) {                                                      // mittig: Breite B, Mitte = Mitte der aufgehenden Bauteile
+      uV = -m.bpLv; uH = tw + m.bpLh;
+      const ysMitte = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben]; }).map(p => p[1]);
+      const yc = (Math.min(...ysMitte) + Math.max(...ysMitte)) / 2;
+      yMin = yc - m.bpB / 2 * cp; yMax = yc + m.bpB / 2 * cp;
       if (bw > m.bpB + 1e-9) hinweise.push("Die Widerlagerwand ist breiter als die Bodenplatte.");
     } else {                                                                      // nicht mittig: Randüberstände ab den äußeren Kanten der Bauteile
       uV = -m.bpLv; uH = tw + m.bpLh;
