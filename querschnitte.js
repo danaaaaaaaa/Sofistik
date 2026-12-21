@@ -250,23 +250,46 @@ class QuerschnittSeite {
       if(seed.used)continue;const loop=[seed.a];let e=seed,guard=0;
       while(e&&!e.used&&guard++<edges.size+2){e.used=true;loop.push(e.b);if(e.kb===seed.ka)break;
         const cand=(outgoing.get(e.kb)||[]).filter(x=>!x.used);if(!cand.length){e=null;break;}
-        const dx=e.b[0]-e.a[0],dy=e.b[1]-e.a[1];cand.sort((x,y)=>{
-          const angle=z=>{let a=Math.atan2(dx*(z.b[1]-z.a[1])-dy*(z.b[0]-z.a[0]),dx*(z.b[0]-z.a[0])+dy*(z.b[1]-z.a[1]));return (a+2*Math.PI)%(2*Math.PI);};return angle(x)-angle(y);
-        });e=cand[0];
+        const dx=e.b[0]-e.a[0],dy=e.b[1]-e.a[1];
+        const turn=z=>Math.atan2(dx*(z.b[1]-z.a[1])-dy*(z.b[0]-z.a[0]),dx*(z.b[0]-z.a[0])+dy*(z.b[1]-z.a[1]));   // Drehwinkel, links > 0
+        cand.sort((x,y)=>turn(y)-turn(x));e=cand[0];                                   // am engsten links abbiegen: getrennte Umrisse bleiben getrennt
       }
-      if(loop.length>=4&&key(loop[0])===key(loop[loop.length-1])){loop.pop();if(this.area2(loop)>0)loop.reverse();loops.push(loop);}
+      if(loop.length>=4&&key(loop[0])===key(loop[loop.length-1])){loop.pop();const c=this.cleanLoop(loop);if(c.length>=3)loops.push(c);}
     }
-    return loops;
+    // Außenkonturen zuerst (größte Fläche zuerst); Aussparungen laufen von selbst gegenläufig
+    return loops.sort((a,b)=>Math.abs(this.area2(b))-Math.abs(this.area2(a)));
   }
-  konturText(section){return this.outline(section).map(loop=>loop.map(([y,z])=>`${this.fmt(y)}\t${this.fmt(z)}`).join("\n")).join("\n\n");}
+  /**
+   * Konturpunkte bereinigen: auf 0,001 mm runden, doppelte und auf einer Geraden liegende Zwischenpunkte entfernen,
+   * Start im Punkt mit kleinstem Z (dann kleinstem Y). Der Umlaufsinn bleibt wie ermittelt: Material liegt links der Laufrichtung
+   * (Y nach rechts, Z nach oben gerechnet), das ist bei Z nach unten ein Umlauf im Uhrzeigersinn; Aussparungen laufen gegenläufig.
+   */
+  cleanLoop(loop){
+    const pts=loop.map(p=>[Math.round(p[0]*1000)/1000,Math.round(p[1]*1000)/1000]);
+    for(let ch=true;ch&&pts.length>=3;){
+      ch=false;
+      for(let i=0;i<pts.length;i++){
+        const a=pts[(i+pts.length-1)%pts.length],b=pts[i],c=pts[(i+1)%pts.length],la=Math.hypot(b[0]-a[0],b[1]-a[1]),lb=Math.hypot(c[0]-b[0],c[1]-b[1]);
+        if(!la||!lb){pts.splice(i,1);ch=true;break;}
+        const cr=((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]))/(la*lb),dot=(b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1]);
+        if(Math.abs(cr)<1e-9&&dot>=0){pts.splice(i,1);ch=true;break;}
+      }
+    }
+    if(pts.length<3)return [];
+    let k=0;pts.forEach((q,i)=>{const r=pts[k];if(q[1]<r[1]||(q[1]===r[1]&&q[0]<r[0]))k=i;});
+    return [...pts.slice(k),...pts.slice(0,k)];
+  }
+  /** Zahl für SOFiSTiK: Punkt als Dezimaltrenner, kein Tausendertrennzeichen, höchstens 3 Nachkommastellen. */
+  num(x){const r=Math.round(x*1000)/1000;return String(Object.is(r,-0)?0:r);}
+  konturText(section){return this.outline(section).map(loop=>loop.map(([y,z])=>`${this.num(y)} ${this.num(z)}`).join("\n")).join("\n\n");}
   renderComponents(){
     const s=this.current(),box=this.$("qs-bauteile");if(!s){box.innerHTML="";return;}
     let shapes,contour;
     try{shapes=this.geometry(s);contour=this.konturText(s);}catch(e){box.innerHTML=`<p class="fehler">${this.escape(e.message)}</p>`;return;}
     box.innerHTML=`<h3>BLEC-Bauteile</h3><table class="qs-tabelle"><thead><tr><th>BLEC</th><th>YA [mm]</th><th>ZA [mm]</th><th>YE [mm]</th><th>ZE [mm]</th><th>D [mm]</th></tr></thead><tbody>${s.plates.map(p=>`<tr><td>${p.id}</td><td>${this.fmt(p.YA+s.offset.y)}</td><td>${this.fmt(p.ZA+s.offset.z)}</td><td>${this.fmt(p.YE+s.offset.y)}</td><td>${this.fmt(p.ZE+s.offset.z)}</td><td>${this.fmt(p.D)}</td></tr>`).join("")}</tbody></table>
-      <h3>Umfahrungsmethode – Außenkontur (im Uhrzeigersinn)</h3>
-      <p class="hinweis">Koordinaten Y und Z [mm], eine Konturzeile je Punkt. Getrennte Umrisse werden durch eine Leerzeile getrennt.</p>
-      <label class="qs-datengruppe"><span>Y [mm]&#9;Z [mm]</span><textarea id="qs-kontur-koordinaten" rows="8" readonly spellcheck="false">${this.escape(contour)}</textarea></label>
+      <h3>Umfahrungsmethode – Konturkoordinaten (im Uhrzeigersinn)</h3>
+      <p class="hinweis">Je Zeile ein Punkt: <code>y z</code> in mm (Punkt als Dezimaltrenner), Umlauf im Uhrzeigersinn bei nach unten gerichteter Z-Achse wie in der Grafik. Aussparungen (Hohlräume) folgen als eigene Kontur im Gegensinn, getrennte Umrisse sind durch eine Leerzeile getrennt. Nur Eckpunkte, keine Zwischenpunkte auf geraden Kanten.</p>
+      <label class="qs-datengruppe"><span>y z [mm]</span><textarea id="qs-kontur-koordinaten" rows="8" readonly spellcheck="false">${this.escape(contour)}</textarea></label>
       <button type="button" class="knopf" data-qs-kontur-copy>Koordinaten kopieren</button> <span id="qs-kontur-status" aria-live="polite"></span>`;
   }
   fmt(x){return Number(x).toLocaleString("de-DE",{maximumFractionDigits:3});}
