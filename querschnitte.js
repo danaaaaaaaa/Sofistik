@@ -140,7 +140,7 @@ class QuerschnittSeite {
     const box=this.$("qs-variablenwerte"),keys=Object.keys(raw);
     if(!keys.length){box.innerHTML="";return;}
     const hin=hints.length?`<div class="qs-hinweise"><strong>Hinweis:</strong><ul>${hints.map(h=>`<li>${this.escape(h)}</li>`).join("")}</ul></div>`:"";
-    const rows=keys.map(k=>{const ok=k in values;const isNum=/^[-+]?[\d.,]+$/.test(raw[k]);return `<tr class="${ok?"":"fehlt"}"><td><code>${this.escape(k)}</code></td><td class="zahl">${ok?this.escape(Number(values[k]).toLocaleString("de-DE",{maximumFractionDigits:6})):"nicht auflösbar"}</td><td class="einheit">${this.escape(units[k]||"–")}</td><td class="def">${isNum?"":this.escape(raw[k])}</td></tr>`;}).join("");
+    const rows=keys.map(k=>{const ok=k in values;const isNum=/^[-+]?[\d.,]+$/.test(raw[k]);return `<tr class="${ok?"":"fehlt"}"><td><code>${this.escape(k)}</code></td><td class="zahl">${ok?this.escape(Number(values[k]).toLocaleString("de-DE",{maximumFractionDigits:6,useGrouping:false})):"nicht auflösbar"}</td><td class="einheit">${this.escape(units[k]||"–")}</td><td class="def">${isNum?"":this.escape(raw[k])}</td></tr>`;}).join("");
     box.innerHTML=`${hin}<details class="qs-vardetails" open><summary>Variablen (${keys.length})</summary><input type="search" class="qs-varsuche" placeholder="Variable suchen …" value="${(window.qsVarQuery||'').replace(/"/g,'&quot;')}"><div class="qs-vartabelle-wrap"><table class="qs-vartabelle"><thead><tr><th>Variable</th><th>Wert</th><th>Einheit</th><th>Definition</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
     window.qsVarFilter&&window.qsVarFilter(box);
   }
@@ -292,7 +292,7 @@ class QuerschnittSeite {
       <label class="qs-datengruppe"><span>y z [mm]</span><textarea id="qs-kontur-koordinaten" rows="8" readonly spellcheck="false">${this.escape(contour)}</textarea></label>
       <button type="button" class="knopf" data-qs-kontur-copy>Koordinaten kopieren</button> <span id="qs-kontur-status" aria-live="polite"></span>`;
   }
-  fmt(x){return Number(x).toLocaleString("de-DE",{maximumFractionDigits:3});}
+  fmt(x){return Number(x).toLocaleString("de-DE",{maximumFractionDigits:3,useGrouping:false});}
 }
 
 (function(){
