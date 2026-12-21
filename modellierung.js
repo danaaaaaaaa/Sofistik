@@ -321,23 +321,26 @@ class Widerlager {
     // Schiefwinkliges Widerlager: Die Wandenden (Widerlagerwand, Kammerwand) stehen rechtwinklig zur Wandachse (wie in SOFiSTiK),
     // nicht parallel zur Brückenachse. vEnde(s): v-Lage der Wandecke s (±1) in wandbezogenen Koordinaten; Flügel schließen mit
     // ihrer Außenkante an diese Ecke an.
-    // Wandenden: Kürzt die Außenkante eines Flügels die Wand (in der Mittelebene und damit über die ganze Wanddicke), endet die
-    // Wand an dieser Außenkante (Ersatzebene; Mittelfläche und Volumen gleich). Sonst bleibt das Wandende rechtwinklig zur Wandachse.
+    // Wandenden: Wo ein Flügel anliegt, endet die Wand an der Schnittlinie mit der Mittelfläche des Flügels (Schalenmodell: die
+    // Mittelflächen reichen bis zur Mittelfläche des Nachbarn). Der Teil der Wand zwischen Flügelmittelfläche und Flügelaußenseite
+    // liegt im Flügelvolumen (Überlappungsbereich). Ohne Flügel bleibt das Wandende rechtwinklig zur Wandachse.
+    // endeEbene[s]: Ebene der Flügelmittelfläche in wandbezogenen Koordinaten; voll: die Ebene kürzt die Wand über die ganze Dicke,
+    // dann gilt sie auch für das Volumen (Ersatzebene), sonst endet das Volumen rechtwinklig an der Mittelfläche der Wand.
     const endeEbene = { 1: null, "-1": null }, xA0 = Number.isFinite(m.fwX) ? m.fwX : tw;
-    if (m.fwAn !== "keine" && Number.isFinite(m.fwW) && m.fwW >= 0 && m.fwW < 90) {
+    if (m.fwAn !== "keine" && Number.isFinite(m.fwW) && m.fwW >= 0 && m.fwW < 90 && m.fwT > 0) {
       for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
         const th = s * m.fwW * Math.PI / 180 + phi, du = Math.cos(th), dv = Math.sin(th);
         if (du < 0.05) continue;
-        const C = [xA0, s * bw / 2];                                              // Außenkante des Flügels: Punkt an der Wandecke, Richtung d
-        const vMitte = C[1] + (tw / 2 - C[0]) * dv / du;                          // Lage der Außenkante in der Wandmittelebene
-        if (!(s * vMitte < bw / 2 - 1e-9)) continue;                              // kürzt die Außenkante die Wand nicht, bleibt das Wandende rechtwinklig
-        const nrm = [-dv, du], cen = (tw / 2 - C[0]) * nrm[0] - C[1] * nrm[1], sg = cen > 0 ? -1 : 1;   // Normale zur Wandmitte hin (Wand bleibt erhalten)
+        const nin = [s * dv, -s * du], M = [xA0 + m.fwT / 2 * nin[0], s * bw / 2 + m.fwT / 2 * nin[1]];   // Punkt der Flügelmittellinie
+        const vAt = u => M[1] + (u - M[0]) * dv / du;                             // Lage der Flügelmittelfläche bei u
+        if (!(s * vAt(tw / 2) < bw / 2 - 1e-9)) continue;                         // kürzt der Flügel die Wand nicht, bleibt das Wandende rechtwinklig
+        const nrm = [-dv, du], cen = (tw / 2 - M[0]) * nrm[0] - M[1] * nrm[1], sg = cen > 0 ? -1 : 1;   // Normale zur Wandmitte hin (Wand bleibt erhalten)
         const N = [sg * nrm[0], sg * nrm[1], 0];
-        endeEbene[s] = { i: s > 0 ? 1 : 3, N, d: N[0] * C[0] + N[1] * C[1] };
+        endeEbene[s] = { i: s > 0 ? 1 : 3, N, d: N[0] * M[0] + N[1] * M[1], voll: s * vAt(0) < bw / 2 - 1e-9 && s * vAt(tw) < bw / 2 - 1e-9 };
       }
     }
-    const wandEnden = [endeEbene[1], endeEbene[-1]].filter(Boolean).map(e => ({ i: e.i, N: e.N, d: e.d }));
-    // v-Lage des Wandendes an der Stelle u (wandbezogen)
+    const wandEnden = [endeEbene[1], endeEbene[-1]].filter(e => e && e.voll).map(e => ({ i: e.i, N: e.N, d: e.d }));
+    // v-Lage des Wandendes (Mittelfläche) an der Stelle u (wandbezogen)
     const vEnde = (s, u) => { const e = endeEbene[s]; return e ? (e.d - e.N[0] * u) / e.N[1] : s * bw / 2; };
 
     const S = [];                                                                 // aufgehende Bauteile; die Bodenplatte wird am Ende vorangestellt
@@ -364,7 +367,7 @@ class Widerlager {
         const name = `Flügelwand ${s > 0 ? "+Y" : "−Y"}`, th = s * a + dPhi;       // Richtung im wandbezogenen System
         if (Math.cos(th) < 0.05) return { fehler: `${name}: Die Flügelrichtung verläuft nahezu parallel zur Wand oder nach vorn (Winkel zur Wandnormalen ${fmt(Math.abs(th) * 180 / Math.PI, 1)}°). Flügelwinkel oder Kreuzungswinkel ändern.` };
         const d = [Math.cos(th), Math.sin(th), 0], nin = [s * Math.sin(th), -s * Math.cos(th), 0];  // Richtung und Normale zur Mitte hin
-        const M0 = [xA + tf / 2 * nin[0], vEnde(s, xA) + tf / 2 * nin[1], 0];                       // Mittellinie: Außenkante (ab Wandstirn) um t/2 nach innen
+        const M0 = [xA + tf / 2 * nin[0], s * bw / 2 + tf / 2 * nin[1], 0];                         // Mittellinie: Außenkante an der Wandecke um t/2 nach innen
         const s0 = Math.min(0, (tw / 2 - M0[0]) / d[0]);                                            // Beginn an der Mittelebene der Widerlagerwand
         const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2;
         const poly = [[s0, b], [m.fwL, b], [m.fwL, h2], [0, h1]];

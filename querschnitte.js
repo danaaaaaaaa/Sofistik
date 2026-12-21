@@ -32,6 +32,12 @@ class QuerschnittSeite {
     this.$("qs-auswahl").addEventListener("change", () => { this.save(); this.view = { scale: 1, dx: 0, dy: 0 }; this.draw(); this.renderComponents(); });
     this.$("qs-reset").addEventListener("click", () => this.reset());
     this.$("qs-leeren").addEventListener("click", () => { this.vars.value = ""; this.code.value = ""; this.update(); this.save(); });
+    this.$("qs-bauteile").addEventListener("click", async e => {
+      const b = e.target.closest("button[data-qs-kontur-copy]"); if (!b) return;
+      const ta = this.$("qs-kontur-koordinaten"); if (!ta) return;
+      const ok = await kopiereText(ta.value);
+      const st = this.$("qs-kontur-status"); if (st) st.textContent = ok ? "Koordinaten kopiert." : "Kopieren nicht möglich – Browser blockiert die Zwischenablage.";
+    });
     this.canvas.addEventListener("wheel", e => { if(!e.ctrlKey) return; e.preventDefault(); const r = this.canvas.getBoundingClientRect(), x=e.clientX-r.left-r.width/2, y=e.clientY-r.top-r.height/2, old=this.view.scale, next=Math.max(.15,Math.min(20,old*Math.exp(-e.deltaY*.001))); this.view.dx=x-(x-this.view.dx)*next/old; this.view.dy=y-(y-this.view.dy)*next/old; this.view.scale=next; this.draw(); }, { passive:false });
     this.canvas.addEventListener("pointerdown", e => { this.canvas.setPointerCapture(e.pointerId); this.drag={x:e.clientX,y:e.clientY,dx:this.view.dx,dy:this.view.dy}; this.canvas.style.cursor="grabbing"; });
     this.canvas.addEventListener("pointermove", e => { if(!this.drag)return; this.view.dx=this.drag.dx+e.clientX-this.drag.x; this.view.dy=this.drag.dy+e.clientY-this.drag.y; this.draw(); });
@@ -201,7 +207,68 @@ class QuerschnittSeite {
     ms.pts.forEach(p=>window.messMarker(g,X(p.y),Z(p.z),p.t==="frei"?"frei":p.t));
     if(ms.hov&&!ms.pts.includes(ms.hov))window.messMarker(g,X(ms.hov.y),Z(ms.hov.z),ms.hov.t);
   }
-  renderComponents(){const s=this.current(),box=this.$("qs-bauteile");if(!s){box.innerHTML="";return;}try{this.geometry(s);}catch(e){box.innerHTML=`<p class="fehler">${this.escape(e.message)}</p>`;return;}box.innerHTML=`<h3>BLEC-Bauteile</h3><table class="qs-tabelle"><thead><tr><th>BLEC</th><th>YA [mm]</th><th>ZA [mm]</th><th>YE [mm]</th><th>ZE [mm]</th><th>D [mm]</th></tr></thead><tbody>${s.plates.map(p=>`<tr><td>${p.id}</td><td>${this.fmt(p.YA+s.offset.y)}</td><td>${this.fmt(p.ZA+s.offset.z)}</td><td>${this.fmt(p.YE+s.offset.y)}</td><td>${this.fmt(p.ZE+s.offset.z)}</td><td>${this.fmt(p.D)}</td></tr>`).join("")}</tbody></table>`;}
+  /** Signed polygon area; positive means counterclockwise in (y,z). */
+  area2(poly){let a=0;for(let i=0;i<poly.length;i++){const p=poly[i],q=poly[(i+1)%poly.length];a+=p[0]*q[1]-q[0]*p[1];}return a;}
+  /** Point-in-polygon test; all BLEC outlines are convex quadrilaterals, but ray crossing also tolerates either winding. */
+  insideStrict(p,poly){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const a=poly[i],b=poly[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;
+  }return inside;}
+  /** Collect edge split parameters at a segment intersection, including collinear overlaps. */
+  splitAt(A,B,C,D,ts,eps=1e-8){
+    const r=[B[0]-A[0],B[1]-A[1]],q=[D[0]-C[0],D[1]-C[1]],cross=(a,b)=>a[0]*b[1]-a[1]*b[0],ca=[C[0]-A[0],C[1]-A[1]],den=cross(r,q),rr=r[0]*r[0]+r[1]*r[1]||1;
+    if(Math.abs(den)>eps){const t=cross(ca,q)/den,u=cross(ca,r)/den;if(t>=-eps&&t<=1+eps&&u>=-eps&&u<=1+eps)ts.push(Math.max(0,Math.min(1,t)));return;}
+    if(Math.abs(cross(ca,r))>eps)return;
+    for(const P of [C,D]){const t=((P[0]-A[0])*r[0]+(P[1]-A[1])*r[1])/rr;if(t>=-eps&&t<=1+eps)ts.push(Math.max(0,Math.min(1,t)));}
+  }
+  /**
+   * Union boundary of the BLEC plate polygons, returned as separate closed loops, clockwise in (y,z).
+   * Edges are split at crossings and overlap endpoints; internal edge pieces are dropped and coincident reverse edges cancel.
+   */
+  outline(section){
+    const polys=this.geometry(section).map(sh=>{const p=sh.points.map(q=>q.slice());if(this.area2(p)<0)p.reverse();return p;});
+    const raw=[];
+    polys.forEach((poly,pi)=>poly.forEach((A,i)=>{
+      const B=poly[(i+1)%poly.length],ts=[0,1];
+      polys.forEach((other,pj)=>{if(pj===pi)return;other.forEach((C,j)=>this.splitAt(A,B,C,other[(j+1)%other.length],ts));});
+      ts.sort((a,b)=>a-b);const uniq=ts.filter((t,j)=>!j||Math.abs(t-ts[j-1])>1e-8);
+      for(let j=0;j+1<uniq.length;j++){
+        const t0=uniq[j],t1=uniq[j+1];if(t1-t0<1e-8)continue;
+        const P=[A[0]+(B[0]-A[0])*t0,A[1]+(B[1]-A[1])*t0],Q=[A[0]+(B[0]-A[0])*t1,A[1]+(B[1]-A[1])*t1];
+        const dx=Q[0]-P[0],dy=Q[1]-P[1],len=Math.hypot(dx,dy);if(len<1e-8)continue;
+        const eps=Math.max(1e-5,Math.min(len*1e-4,1e-2)),M=[(P[0]+Q[0])/2,(P[1]+Q[1])/2],nx=-dy/len*eps,ny=dx/len*eps;
+        const left=polys.some(other=>this.insideStrict([M[0]+nx,M[1]+ny],other)),right=polys.some(other=>this.insideStrict([M[0]-nx,M[1]-ny],other));
+        if(left===right)continue;                                                  // beide Seiten innen oder außen: keine Kontur
+        raw.push(left?{a:P,b:Q}:{a:Q,b:P});                                        // Kontur stets mit Querschnitt innen links
+
+      }
+    }));
+    const key=p=>`${Math.round(p[0]*1e5)}|${Math.round(p[1]*1e5)}`, edges=new Map();
+    for(const e of raw){const ka=key(e.a),kb=key(e.b);if(ka===kb)continue;const rev=kb+">"+ka,k=ka+">"+kb;if(edges.has(rev)){edges.delete(rev);continue;}if(!edges.has(k))edges.set(k,{...e,ka,kb,used:false});}
+    const outgoing=new Map();for(const e of edges.values()){if(!outgoing.has(e.ka))outgoing.set(e.ka,[]);outgoing.get(e.ka).push(e);}
+    const loops=[];
+    for(const seed of edges.values()){
+      if(seed.used)continue;const loop=[seed.a];let e=seed,guard=0;
+      while(e&&!e.used&&guard++<edges.size+2){e.used=true;loop.push(e.b);if(e.kb===seed.ka)break;
+        const cand=(outgoing.get(e.kb)||[]).filter(x=>!x.used);if(!cand.length){e=null;break;}
+        const dx=e.b[0]-e.a[0],dy=e.b[1]-e.a[1];cand.sort((x,y)=>{
+          const angle=z=>{let a=Math.atan2(dx*(z.b[1]-z.a[1])-dy*(z.b[0]-z.a[0]),dx*(z.b[0]-z.a[0])+dy*(z.b[1]-z.a[1]));return (a+2*Math.PI)%(2*Math.PI);};return angle(x)-angle(y);
+        });e=cand[0];
+      }
+      if(loop.length>=4&&key(loop[0])===key(loop[loop.length-1])){loop.pop();if(this.area2(loop)>0)loop.reverse();loops.push(loop);}
+    }
+    return loops;
+  }
+  konturText(section){return this.outline(section).map(loop=>loop.map(([y,z])=>`${this.fmt(y)}\t${this.fmt(z)}`).join("\n")).join("\n\n");}
+  renderComponents(){
+    const s=this.current(),box=this.$("qs-bauteile");if(!s){box.innerHTML="";return;}
+    let shapes,contour;
+    try{shapes=this.geometry(s);contour=this.konturText(s);}catch(e){box.innerHTML=`<p class="fehler">${this.escape(e.message)}</p>`;return;}
+    box.innerHTML=`<h3>BLEC-Bauteile</h3><table class="qs-tabelle"><thead><tr><th>BLEC</th><th>YA [mm]</th><th>ZA [mm]</th><th>YE [mm]</th><th>ZE [mm]</th><th>D [mm]</th></tr></thead><tbody>${s.plates.map(p=>`<tr><td>${p.id}</td><td>${this.fmt(p.YA+s.offset.y)}</td><td>${this.fmt(p.ZA+s.offset.z)}</td><td>${this.fmt(p.YE+s.offset.y)}</td><td>${this.fmt(p.ZE+s.offset.z)}</td><td>${this.fmt(p.D)}</td></tr>`).join("")}</tbody></table>
+      <h3>Umfahrungsmethode – Außenkontur (im Uhrzeigersinn)</h3>
+      <p class="hinweis">Koordinaten Y und Z [mm], eine Konturzeile je Punkt. Getrennte Umrisse werden durch eine Leerzeile getrennt.</p>
+      <label class="qs-datengruppe"><span>Y [mm]&#9;Z [mm]</span><textarea id="qs-kontur-koordinaten" rows="8" readonly spellcheck="false">${this.escape(contour)}</textarea></label>
+      <button type="button" class="knopf" data-qs-kontur-copy>Koordinaten kopieren</button> <span id="qs-kontur-status" aria-live="polite"></span>`;
+  }
   fmt(x){return Number(x).toLocaleString("de-DE",{maximumFractionDigits:3});}
 }
 
