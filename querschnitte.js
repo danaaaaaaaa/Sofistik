@@ -120,7 +120,7 @@ class QuerschnittSeite {
     return sections;
   }
   update(){
-    const {raw,values,hints,commented,units}=this.variables(this.vars.value+"\n"+this.code.value); // STO#/LET#-Definitionen aus Variablenfeld und Code (Block) let errors=[]; this.sections=[];
+    const {raw,values,hints,commented,units}=this.variables(this.vars.value+"\n"+this.code.value); let errors=[]; this.sections=[];
     // Fehlende Bezeichner zuerst vollständig melden, selbst wenn der Geometrieparser beim ersten Ausdruck stoppt.
     const active=this.lc(this.code.value).split(/\r?\n/).map(l=>{const u=this.unc(l);return /^\s*!\*!/.test(u)?"":this.tail(u);}).join("\n");
     const refs=[...new Set(active.match(/#[\wäöüÄÖÜ]+/g)||[])];
