@@ -98,7 +98,7 @@ class SystemSeite {
     if (m) {
       if (!this.cb.ak.checked) return "";
       const r = l.slice(m[0].length);
-      if (!/^(?:sto|let|spt|sptp|spts|sln|slnb|loop|endloop|if|else|endif)\b/i.test(r)) return "";
+      if (!/^(?:sto|let|spt|sptp|spts|sln|slnb|loop|endloop|if|elseif|else|endif)\b/i.test(r)) return "";
       l = r;
     }
     l = l.replace(/\/\/.*$/, "").replace(/\$.*$/, "");
@@ -115,6 +115,13 @@ class SystemSeite {
       if (cmd === "loop") { const n = { t: "loop", text: t, line: no, body: [] }; top.body.push(n); st.push({ body: n.body, node: n }); }
       else if (cmd === "endloop") { if (top.node && top.node.t === "loop") st.pop(); else errs(no, "ENDLOOP ohne passendes LOOP."); }
       else if (cmd === "if") { const n = { t: "if", cond: t.slice(2).replace(/\bTHEN\b/i, ""), line: no, then: [], other: [] }; top.body.push(n); st.push({ body: n.then, node: n }); }
+      else if (cmd === "elseif") {
+        if (top.node && top.node.t === "if" && top.body === top.node.then) {
+          // ELSEIF = verschachteltes IF im ELSE-Zweig; ENDIF schließt die gesamte Kette.
+          const n = { t: "if", cond: t.slice(6).replace(/\bTHEN\b/i, ""), line: no, then: [], other: [] };
+          top.node.other.push(n); top.node = n; top.body = n.then;
+        } else errs(no, "ELSEIF ohne passendes IF (oder nach ELSE).");
+      }
       else if (cmd === "else") { if (top.node && top.node.t === "if") top.body = top.node.other; else errs(no, "ELSE ohne passendes IF."); }
       else if (cmd === "endif") { if (top.node && top.node.t === "if") st.pop(); else errs(no, "ENDIF ohne passendes IF."); }
       else top.body.push({ t: "cmd", cmd, text: t, line: no, label });
@@ -147,7 +154,7 @@ class SystemSeite {
     const SPTK = new Set(["NR", "X", "Y", "Z", "FIX", "NX", "SX", "GRP"]);
     const SLNK = new Set(["NR", "STYP", "GRP", "QNR", "DRX", "SLNB", "X1", "X2", "NPA", "NPE"]);
     const IGN = new Set(["spts", "sptp", "prt", "kopf", "echo", "steu", "ende", "unit", "syst", "prog", "kapitel"]);
-    let steps = 0, lastSln = null;
+    let steps = 0, lastSln = null, pending = null; // pending: SLN, deren Anfangs-/Endpunkt erst in den folgenden SLNB-Zeilen kommen
     const vec3 = (arr, nm) => { if (!arr || arr.length < 3) throw Error(`${nm} benötigt drei Werte.`); return arr.slice(0, 3).map(x => E(x)); };
     const applySln = (s, map) => {
       if (map.X1) s.p1 = vec3(map.X1, "X1");
@@ -158,9 +165,12 @@ class SystemSeite {
       if (map.GRP) s.grp = E(map.GRP.join(""));
       if (map.QNR) { let q = map.QNR.join(""); if (q.startsWith("#")) q = String(E(q)); s.qnr = q; }
     };
+    // Unvollständige SLN, auf die keine (vervollständigende) SLNB folgte, als Fehler melden.
+    const flush = () => { if (pending) { const p = pending; pending = null; err(p.line, `SLN ${p.nr}: Anfangs- und Endpunkt (X1/X2 oder NPA/NPE) fehlen.`); } };
     const exec = (list, loopContext = []) => {
       for (const n of list) {
         if (++steps > 3000000) throw Error("Zu viele Rechenschritte (Endlosschleife?).");
+        if (!(n.t === "cmd" && n.cmd === "slnb")) flush();
         try {
           if (n.t === "loop") {
             const m = n.text.match(/^loop\s*(#[\wäöüÄÖÜ]+)\s+(.+)$/i); if (!m) throw Error("LOOP erwartet Laufvariable und Anzahl.");
@@ -180,16 +190,21 @@ class SystemSeite {
               const { first, map, bez } = this.kv(n.text, SLNK);
               const s = { nr: E((map.NR || first).join("")), grp: 0, qnr: "", drx: [0, 0, 1], p1: null, p2: null, line: n.line, label: n.label, bez };
               applySln(s, map);
-              if (!s.p1 || !s.p2) throw Error(`SLN ${s.nr}: Anfangs- und Endpunkt (X1/X2 oder NPA/NPE) fehlen.`);
-              M.slns.push(s); lastSln = s; record(n, loopContext, { type: "sln", index: M.slns.length - 1, value: copySln(s) });
+              if (!s.p1 || !s.p2) { pending = s; lastSln = s; } // Punkte folgen in SLNB-Zeile(n)
+              else { M.slns.push(s); lastSln = s; record(n, loopContext, { type: "sln", index: M.slns.length - 1, value: copySln(s) }); }
             } else if (c === "slnb") {
-              if (!lastSln) throw Error("SLNB ohne vorherige SLN."); applySln(lastSln, this.kv(n.text, SLNK).map); record(n, loopContext, { type: "sln", index: M.slns.length - 1, value: copySln(lastSln) });
+              if (!lastSln) throw Error("SLNB ohne vorherige SLN.");
+              if (pending) {
+                applySln(pending, this.kv(n.text, SLNK).map);
+                if (pending.p1 && pending.p2) { const s = pending; pending = null; M.slns.push(s); lastSln = s; record(n, loopContext, { type: "sln", index: M.slns.length - 1, value: copySln(s) }); }
+              } else { applySln(lastSln, this.kv(n.text, SLNK).map); record(n, loopContext, { type: "sln", index: M.slns.length - 1, value: copySln(lastSln) }); }
             } else if (!IGN.has(c)) M.ignored.add(c.toUpperCase());
           }
         } catch (e) { err(n.line, e.message); }
       }
     };
     try { exec(nodes); } catch (e) { M.errors.push(e.message); }
+    flush();
     M.V = V; M.used = used; return M;
   }
 
