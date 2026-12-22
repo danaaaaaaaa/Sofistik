@@ -120,7 +120,7 @@ class QuerschnittSeite {
     return sections;
   }
   update(){
-    const {raw,values,hints,commented,units}=this.variables(this.vars.value+"\n"+this.code.value); let errors=[]; this.sections=[];
+    const {raw,values,hints,commented,units}=this.variables(this.vars.value+"\n"+this.code.value); let errors=[]; this.sections=[]; if(!Object.keys(raw).length)errors.push(`Diagnose: Es wurden 0 Variablendefinitionen erkannt (Variablenfeld: ${this.vars.value.length} Zeichen, Code-Feld: ${this.code.value.length} Zeichen). Prüfen, ob das Variablenfeld die STO#-/LET#-Zeilen enthält.`); else console.log(`[Querschnitte] ${Object.keys(raw).length} Definitionen erkannt, ${Object.keys(values).length} davon auswertbar.`);
     // Fehlende Bezeichner zuerst vollständig melden, selbst wenn der Geometrieparser beim ersten Ausdruck stoppt.
     const active=this.lc(this.code.value).split(/\r?\n/).map(l=>{const u=this.unc(l);return /^\s*!\*!/.test(u)?"":this.tail(u);}).join("\n");
     const refs=[...new Set(active.match(/#[\wäöüÄÖÜ]+/g)||[])];
