@@ -61,18 +61,18 @@ class QuerschnittSeite {
     const v=add();ws();if(pos!==s.length||!Number.isFinite(v))throw Error(`Ungültiger oder nicht endlicher Ausdruck: „${expr}“`);return v;
   }
   on(){return !!(this.auskomm&&this.auskomm.checked);}
-  KW=/^(?:STO|PRT|QNR|QW|BLEC|NEFF|QB|QUER|!\*!)/i;
+  KW=/^(?:STO|LET|PRT|QNR|QW|BLEC|NEFF|QB|QUER|!\*!)/i;
   // Zeile ohne führenden Kommentar; auskommentierte Zeilen nur bei aktivem Schalter und nur wenn danach ein bekannter Befehl folgt.
   unc(l,mark){const m=l.match(/^\s*(?:\$+|\/\/+)\s*/);if(!m)return l;if(!this.on())return "";const r=l.slice(m[0].length);if(!this.KW.test(r))return "";return (mark&&/^QNR/i.test(r)?"@@AK@@ ":"")+r;}
-  tail(l){return l.replace(/\/\/.*$/,"").replace(/\$.*$/,"");}
+  tail(l){return l.replace(/\/\/.*$/,"").replace(/\$.*$/,"").replace(/!(?!\*!).*$/,"");} // Kommentare: //, $ oder ! (außer !*!Label)
   strip(l,mark){return this.tail(this.unc(l,mark));} // Kommentare: Zeilenanfang $ oder //, Rest nach $ oder //
   lc(t){return String(t).replace(/#[\wäöüÄÖÜ]+/g,m=>m.toLowerCase());} // Groß-/Kleinschreibung bei Variablennamen egal
   variables(text) {
     const defs=[], hints=[], commented={};
     text.split(/\r?\n/).forEach((line0,i)=>{
       const line=this.strip(line0);
-      if(!this.on()&&/^\s*(?:\$+|\/\/+)\s*STO\s*#/i.test(line0)){const cm=line0.match(/STO\s*(#[\wäöüÄÖÜ]+)/i);if(cm&&!(cm[1].toLowerCase() in commented))commented[cm[1].toLowerCase()]=i+1;}
-      const re=/STO\s*(#[\wäöüÄÖÜ]+)[ \t]+((?:(?!\b(?:STO|PRT)\s*#)[^\n])+)/gi; let m;
+      if(!this.on()&&/^\s*(?:\$+|\/\/+)\s*(?:STO|LET)\s*#/i.test(line0)){const cm=line0.match(/(?:STO|LET)\s*(#[\wäöüÄÖÜ]+)/i);if(cm&&!(cm[1].toLowerCase() in commented))commented[cm[1].toLowerCase()]=i+1;}
+      const re=/(?:STO|LET)\s*(#[\wäöüÄÖÜ]+)[ 	]+((?:(?!(?:STO|LET|PRT)\s*#)[^\n])+)/gi; let m;
       while((m=re.exec(line))){const ex=m[2].trim();if(ex){const cmt=line0.replace(/^\s*(?:\$+|\/\/+)\s*/,'').match(/(?:\$|\/\/)(.*)$/);const um=cmt&&cmt[1].match(/\[([^\]]*)\]/);defs.push({name:m[1].toLowerCase(),expr:this.lc(ex),line:i+1,unit:um?um[1].trim():''});}}
     });
     // Reihenfolge ist egal: letzte Definition gilt; Selbstbezug (STO#a #a) nutzt den vorherigen Wert.
@@ -120,11 +120,11 @@ class QuerschnittSeite {
     return sections;
   }
   update(){
-    const {raw,values,hints,commented,units}=this.variables(this.vars.value); let errors=[]; this.sections=[];
+    const {raw,values,hints,commented,units}=this.variables(this.vars.value+"\n"+this.code.value); // STO#/LET#-Definitionen aus Variablenfeld und Code (Block) let errors=[]; this.sections=[];
     // Fehlende Bezeichner zuerst vollständig melden, selbst wenn der Geometrieparser beim ersten Ausdruck stoppt.
     const active=this.lc(this.code.value).split(/\r?\n/).map(l=>{const u=this.unc(l);return /^\s*!\*!/.test(u)?"":this.tail(u);}).join("\n");
     const refs=[...new Set(active.match(/#[\wäöüÄÖÜ]+/g)||[])];
-    for(const ref of refs)if(!(ref in raw))errors.push(`Erforderliche Variable ${ref} ist nicht definiert. Bitte als STO-Definition ergänzen.`+(ref in commented?` (Sie ist nur auskommentiert definiert, Zeile ${commented[ref]}; Schalter „Auskommentiertes berücksichtigen“ aktivieren oder die Zeile einkommentieren.)`:""));
+    for(const ref of refs)if(!(ref in raw))errors.push(`Erforderliche Variable ${ref} ist nicht definiert. Bitte als STO#- oder LET#-Definition ergänzen.`+(ref in commented?` (Sie ist nur auskommentiert definiert, Zeile ${commented[ref]}; Schalter „Auskommentiertes berücksichtigen“ aktivieren oder die Zeile einkommentieren.)`:""));
     for(const ref of refs)if(ref in raw && !(ref in values))errors.push(`Variable ${ref} ist nicht auflösbar; Definition oder abhängige Variablen prüfen.`);
     for(const [k,v] of Object.entries(raw))if(!(k in values) && !refs.includes(k))errors.push(`Variable ${k} ist nicht auflösbar; Definition oder abhängige Variablen prüfen.`);
     try { this.sections=this.parse(this.code.value,values); } catch(e){errors.push(e.message);}
