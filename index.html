@@ -110,9 +110,25 @@
           <label data-nur="mo-fwAn=!keine"><span>Dicke [m]</span><input type="number" id="mo-fwT" value="0.8" min="0" step="any"></label>
           <label data-nur="mo-fwAn=!keine"><span>Höhe am Anschluss [m]</span><input type="number" id="mo-fwH1" value="8" min="0" step="any"></label>
           <label data-nur="mo-fwAn=!keine"><span>Höhe am freien Ende [m]</span><input type="number" id="mo-fwH2" value="3" min="0" step="any"></label>
+          <label data-nur="mo-fwAn=beide"><span>Länge Flügelwand −Y [m] (leer = wie +Y)</span><input type="number" id="mo-fwLm" placeholder="wie +Y" step="any"></label>
           <label data-nur="mo-fwAn=!keine"><span>Winkel nach außen [°] (0 = parallel zur Brückenachse)</span><input type="number" id="mo-fwW" value="0" min="0" max="89" step="any"></label>
           <label data-nur="mo-fwAn=!keine"><span>Außenkante beginnt im Abstand von der Wandvorderseite [m]</span><input type="number" id="mo-fwX" placeholder="Wandrückseite" step="any"></label>
         </div>
+        <h3>Versatz (optional)</h3>
+        <div class="raster">
+          <label class="cb" style="grid-column:1 / -1"><input type="checkbox" id="mo-vsAn"> Widerlager mit Versatz (Widerlagerwand aus zwei versetzten Wänden, in der Versatzachse starr gekoppelt)</label>
+          <label data-nur="mo-vsAn=an"><span>Versatzmaß parallel zur Brückenachse [m] (+ zur Hinterfüllung)</span><input type="number" id="mo-vsE" value="1.5" step="any"></label>
+          <label data-nur="mo-vsAn=an"><span>Lage der Versatzachse y [m]</span><input type="number" id="mo-vsY" value="0" step="any"></label>
+          <label data-nur="mo-vsAn=an"><span>Bodenplatte: Versatzflanke vorne, y [m] (leer = automatisch)</span><input type="number" id="mo-bpVsV" placeholder="automatisch" step="any"></label>
+          <label data-nur="mo-vsAn=an"><span>Bodenplatte: Versatzflanke hinten, y [m] (leer = automatisch)</span><input type="number" id="mo-bpVsH" placeholder="automatisch" step="any"></label>
+        </div>
+        <p class="hinweis" data-nur="mo-vsAn=an">Der Abschnitt +Y mit seinem Flügel und dem zugehörigen Teil der Bodenplatte wird um das Versatzmaß parallel zur Brückenachse verschoben. Die Wandenden in der Versatzachse sind starr gekoppelt (SLNS KF). Der Beton zwischen den Wandenden fehlt im Schalenmodell und wird als Hinweis ausgegeben.</p>
+        <h3>Lagerpunkte (optional)</h3>
+        <div class="raster">
+          <label><span>y-Lagen [m], getrennt durch „;“ (je Lager optional „y/Abstand“)</span><input type="text" id="mo-lagY" placeholder="z. B. 3,47; 0,67; -0,85"></label>
+          <label><span>Abstand von der Wandvorderseite [m] (leer = Wandmitte)</span><input type="number" id="mo-lagA" step="any"></label>
+        </div>
+        <p class="hinweis">Lagerpunkte liegen auf OK Widerlagerwand. Liegt ein Lager in der Wandmitte, wird der Wandpunkt selbst verwendet; sonst entsteht ein eigener Punkt, der starr an den Wandpunkt angeschlossen wird.</p>
         <h3>Weitere Angaben</h3>
         <div class="raster">
           <label><span>Wichte Beton [kN/m³]</span><input type="number" id="mo-gamma" value="25" min="0" step="any"></label>

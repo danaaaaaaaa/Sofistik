@@ -64,14 +64,16 @@ class Schale {
    * @param {number} t Dicke
    * @param {number[]} O Ursprung der Ebene, @param {number[]} eS erste und @param {number[]} eV zweite Achse (Einheitsvektoren)
    * @param {Array<[number,number]>} poly Eckpunkte (s, v) gegen den Uhrzeigersinn
-   * @param {{grund?:boolean, ersatz?:{i:number,N:number[],d:number}|Array}} o grund: Gründungsbauteil (zuerst zeichnen);
-   *   ersatz: Seitenfläche i des Volumens durch die Ebene N·x ≤ d ersetzen (z. B. Anschluss an die Mittelebene des Nachbarn,
-   *   schiefwinklige Wandenden); auch als Liste mehrerer Ersatzflächen
+   * @param {{grund?:boolean}} o grund: Gründungsbauteil (zuerst zeichnen). Alle Stirnflächen stehen rechtwinklig zur
+   *   Mittelfläche, Bauteilenden also immer rechtwinklig zur Bauteilrichtung (wie in SOFiSTiK).
    */
   constructor(name, t, O, eS, eV, poly, o = {}) {
-    Object.assign(this, { name, t, O, eS, eV, poly, grund: !!o.grund, ersatz: o.ersatz ? [].concat(o.ersatz) : [] });
+    Object.assign(this, { name, t, O, eS, eV, poly, grund: !!o.grund, teile: o.teile || null });
     this.n = Vek.cross(eS, eV);
   }
+
+  /** Konvexe Teilkörper (o.teile: Zerlegung einer nicht konvexen Fläche, z. B. abgetreppte Bodenplatte); sonst die Schale selbst */
+  konvexe() { return this.teile ? this.teile.map(p => new Schale(this.name, this.t, this.O, this.eS, this.eV, p, { grund: this.grund })) : [this]; }
 
   /** Raumpunkt zu den Ebenenkoordinaten (s, v) */
   punkt(s, v) { return Vek.add(Vek.add(this.O, this.eS, s), this.eV, v); }
@@ -80,8 +82,6 @@ class Schale {
   halbraeume() {
     const hs = [{ N: this.n, d: Vek.dot(this.n, this.O) + this.t / 2 }, { N: Vek.mul(this.n, -1), d: -Vek.dot(this.n, this.O) + this.t / 2 }];
     this.poly.forEach(([s1, v1], i) => {
-      const e = this.ersatz.find(x => x.i === i);
-      if (e) { hs.push({ N: e.N, d: e.d }); return; }
       const [s2, v2] = this.poly[(i + 1) % this.poly.length], ds = s2 - s1, dv = v2 - v1, l = Math.hypot(ds, dv) || 1;
       const N = Vek.add(Vek.mul(this.eS, dv / l), this.eV, -ds / l);      // nach außen gerichtete Normale der Kante
       hs.push({ N, d: Vek.dot(N, this.punkt(s1, v1)) });
@@ -91,18 +91,12 @@ class Schale {
 
   /**
    * Unter- und Oberseite des Volumenkörpers eines Flächenstücks (poly in s, v): Jede Ecke ist der Schnitt der Deckebene (±t/2)
-   * mit den Seitenebenen der beiden angrenzenden Kanten. Liegt eine Kante auf einem Rand mit Ersatzebene, gilt diese
-   * (schräge Stirnfläche, z. B. Wandende parallel zur Brückenachse); sonst steht die Seitenfläche rechtwinklig zur Mittelfläche.
+   * mit den rechtwinklig zur Mittelfläche stehenden Seitenebenen der beiden angrenzenden Kanten.
    * @returns {{unten:number[][], oben:number[][]}}
    */
   ring(poly) {
     const k = poly.length, nO = Vek.dot(this.n, this.O);
     const seite = (P, Q) => {
-      for (const e of this.ersatz) {
-        const A = this.poly[e.i], B = this.poly[(e.i + 1) % this.poly.length], ds = B[0] - A[0], dv = B[1] - A[1], l = Math.hypot(ds, dv) || 1;
-        const abst = X => Math.abs((X[0] - A[0]) * dv - (X[1] - A[1]) * ds) / l;
-        if (abst(P) < 1e-7 && abst(Q) < 1e-7) return { N: e.N, d: e.d };
-      }
       const ds = Q[0] - P[0], dv = Q[1] - P[1], l = Math.hypot(ds, dv) || 1;
       const N = Vek.add(Vek.mul(this.eS, dv / l), this.eV, -ds / l);
       return { N, d: Vek.dot(N, this.punkt(P[0], P[1])) };
@@ -134,9 +128,8 @@ class Schale {
    * @returns {Array<{poly:Array, ueb:boolean, mit:string|null}>}
    */
   zerlegen(alle) {
-    let teile = [{ poly: this.poly, ueb: false, mit: null }];
-    for (const b of alle) {
-      if (b === this) continue;
+    let teile = (this.teile || [this.poly]).map(poly => ({ poly, ueb: false, mit: null }));
+    for (const b of alle.filter(x => x !== this).flatMap(x => x.konvexe())) {
       const hs = this.schnittMit(b);
       if (!hs) continue;
       const neu = [];
@@ -155,11 +148,13 @@ class Schale {
 /** Auswertung einer Schalenliste: Zerlegung, Knoten, Flächen, Volumenkörper, Gruppen und Kennwerte. */
 class Bauwerk {
   static FARBEN = { Bodenplatte: "#7f8c8d", Widerlagerwand: "#1f4e79", Kammerwand: "#2e86c1", "Flügelwand +Y": "#d35400", "Flügelwand −Y": "#c0392b",
+    "Widerlagerwand −Y": "#1f4e79", "Widerlagerwand +Y": "#34699a", "Kammerwand −Y": "#2e86c1", "Kammerwand +Y": "#5dade2",
     Sohlplatte: "#7f8c8d", "Fundament links": "#7f8c8d", "Fundament rechts": "#95a5a6", "Wand links": "#1f4e79", "Wand rechts": "#2e86c1", Decke: "#d35400" };
   static UEB_FARBE = "#f39c12";
   /** Gruppennummer je Bauteil (frei); die Überlappungsbereiche erhalten die Nummer + 10 (z. B. 12 → 22) */
   static GRUPPENNR = { Decke: 11, Widerlagerwand: 12, "Wand links": 12, Kammerwand: 13, "Wand rechts": 13, Bodenplatte: 14, Sohlplatte: 14,
-    "Fundament links": 14, "Fundament rechts": 15, "Flügelwand +Y": 16, "Flügelwand −Y": 17 };
+    "Fundament links": 14, "Fundament rechts": 15, "Flügelwand +Y": 16, "Flügelwand −Y": 17,
+    "Widerlagerwand −Y": 12, "Kammerwand −Y": 13, "Widerlagerwand +Y": 18, "Kammerwand +Y": 19 };
   static UEB_OFFSET = 10;
 
   /**
@@ -175,6 +170,13 @@ class Bauwerk {
     const zerlegt = schalen.map(sc => sc.zerlegen(schalen).sort((a, b) => a.ueb - b.ueb));
     // alle Eckpunkte des Modells (Ausgabekoordinaten): Auf Randkanten liegende Punkte werden dort als Knoten eingefügt
     const eckpunkte = zerlegt.flatMap((teile, i) => teile.flatMap(tl => tl.poly.map(([s, v]) => T(schalen[i].punkt(s, v)))));
+    eckpunkte.push(...(o.zusatz || []).map(T));                                   // zusätzliche Punkte auf Rändern (z. B. unter Lagern)
+    // Starr gekoppelte Wandenden: Teilungspunkte gegenseitig übertragen, damit beide Kanten gleich unterteilte Linien erhalten
+    const lot = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6;
+    const kopplungen = (o.kopplung || []).map(k => ({ a: k.a, b: k.b, pa: T(k.pa), pb: T(k.pb) }));
+    for (const k of kopplungen) for (const p of eckpunkte.slice()) {
+      if (lot(p, k.pa)) eckpunkte.push([k.pb[0], k.pb[1], p[2]]); else if (lot(p, k.pb)) eckpunkte.push([k.pa[0], k.pa[1], p[2]]);
+    }
     schalen.forEach((sc, k) => {
       const basis = o.nummern[sc.name] !== undefined ? o.nummern[sc.name] : 100 * (k + 1), farbe = Bauwerk.FARBEN[sc.name] || "#777";
       const teile = zerlegt[k];
@@ -201,7 +203,11 @@ class Bauwerk {
       if (aUeb > 1e-7) gruppen.push({ name: `${sc.name} Überlappungsbereich`, nr: grp + Bauwerk.UEB_OFFSET, farbe: Bauwerk.UEB_FARBE, ueb: true });
     });
     const v = bauteile.reduce((s, b) => s + (b.aFrei + b.aUeb) * b.t, 0), vUeb = bauteile.reduce((s, b) => s + b.aUeb * b.t, 0);
-    return { bauteile, koerper, gruppen, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
+    for (const k of kopplungen) {                                                 // Höhenbereich der gekoppelten Kante
+      const zs = bauteile.find(b => b.name === k.a).punkte.filter(p => lot([p.x, p.y], k.pa)).map(p => p.z);
+      k.z0 = Math.min(...zs); k.z1 = Math.max(...zs);
+    }
+    return { bauteile, koerper, gruppen, kopplungen, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
   }
 
   /**
@@ -299,6 +305,15 @@ class Widerlager {
     });
   }
 
+  /** Lagerliste „y; y; …“, je Lager optional „y/Abstand von der Wandvorderseite“ (Dezimalkomma oder -punkt). */
+  static lagerListe(text) {
+    const zahlVon = t => (t === undefined || t.trim() === "" ? NaN : Number(t.trim().replace(",", ".").replace("−", "-")));
+    return String(text || "").split(";").map(t => t.trim()).filter(Boolean).map(t => {
+      const teil = t.split("/");
+      return { text: t, y: zahlVon(teil[0]), a: zahlVon(teil[1]), falsch: teil.length > 2 || !Number.isFinite(zahlVon(teil[0])) || (teil.length === 2 && !Number.isFinite(zahlVon(teil[1]))) };
+    });
+  }
+
   static berechne(m) {
     const ueber = m.bpModus === "ueberstand";                                    // Bodenplatte aus Überständen über die aufgehenden Bauteile
     const pflicht = ueber ? ["bpD", "wwT", "wwH", "wwB"] : ["bpD", "bpLv", "bpLh", "wwT", "wwH", "wwB", ...(m.bpMittig ? ["bpB"] : [])];
@@ -314,52 +329,80 @@ class Widerlager {
     const phi = (90 - alpha) * Math.PI / 180, cp = Math.cos(phi), sp = Math.sin(phi), schief = Math.abs(phi) > 1e-12;
     const nW = [cp, -sp, 0], qW = [sp, cp, 0];                                   // Wandnormale (zur Hinterfüllung) und Wandachse
     const G = v => [v[0] * nW[0] + v[1] * qW[0], v[0] * nW[1] + v[1] * qW[1], v[2]];  // wandbezogen → Modellsystem
-    const neu = (name, t, O, eS, eV, poly, o = {}) => new Schale(name, t, G(O), G(eS), G(eV), poly,
-      { grund: o.grund, ersatz: o.ersatz ? [].concat(o.ersatz).map(e => ({ i: e.i, N: G(e.N), d: e.d })) : null });
+    const GX = (v, dx) => Vek.add(G(v), [dx, 0, 0]);                             // wie G, zusätzlich um dx parallel zur Brückenachse verschoben (Versatz)
+    const neu = (name, t, O, eS, eV, poly, dx = 0) => Object.assign(new Schale(name, t, GX(O, dx), G(eS), G(eV), poly), { dx });
     if (schief && Math.abs(phi) > 45 * Math.PI / 180 + 1e-9) hinweise.push(`Starke Schiefwinkligkeit (Abweichung vom rechten Winkel ${fmt(Math.abs(phi) * 180 / Math.PI, 1)}°) – Geometrie und Anschlüsse prüfen.`);
 
-    // Schiefwinkliges Widerlager: Die Wandenden (Widerlagerwand, Kammerwand) stehen rechtwinklig zur Wandachse (wie in SOFiSTiK),
-    // nicht parallel zur Brückenachse. vEnde(s): v-Lage der Wandecke s (±1) in wandbezogenen Koordinaten; Flügel schließen mit
-    // ihrer Außenkante an diese Ecke an.
-    // Wandenden: Wo ein Flügel anliegt, endet die Wand an der Schnittlinie mit der Mittelfläche des Flügels (Schalenmodell: die
-    // Mittelflächen reichen bis zur Mittelfläche des Nachbarn). Der Teil der Wand zwischen Flügelmittelfläche und Flügelaußenseite
-    // liegt im Flügelvolumen (Überlappungsbereich). Ohne Flügel bleibt das Wandende rechtwinklig zur Wandachse.
-    // endeEbene[s]: Ebene der Flügelmittelfläche in wandbezogenen Koordinaten; voll: die Ebene kürzt die Wand über die ganze Dicke,
-    // dann gilt sie auch für das Volumen (Ersatzebene), sonst endet das Volumen rechtwinklig an der Mittelfläche der Wand.
-    const endeEbene = { 1: null, "-1": null }, xA0 = Number.isFinite(m.fwX) ? m.fwX : tw;
+    // Wandenden: Alle Stirnflächen stehen rechtwinklig zur jeweiligen Wandrichtung (wie in SOFiSTiK), auch bei Schiefwinkligkeit.
+    // Liegt ein Flügel an, endet die Mittelfläche von Widerlager- und Kammerwand an der Schnittlinie mit der Mittelfläche des
+    // Flügels (rechtwinklig abgeschlossen, nicht entlang des Flügels geschnitten); ohne Flügel gilt die eingegebene Wandbreite.
+    const ende = { 1: null, "-1": null }, xA0 = Number.isFinite(m.fwX) ? m.fwX : tw;
     if (m.fwAn !== "keine" && Number.isFinite(m.fwW) && m.fwW >= 0 && m.fwW < 90 && m.fwT > 0) {
       for (const s of m.fwAn === "beide" ? [1, -1] : [m.fwAn === "plus" ? 1 : -1]) {
         const th = s * m.fwW * Math.PI / 180 + phi, du = Math.cos(th), dv = Math.sin(th);
         if (du < 0.05) continue;
         const nin = [s * dv, -s * du], M = [xA0 + m.fwT / 2 * nin[0], s * bw / 2 + m.fwT / 2 * nin[1]];   // Punkt der Flügelmittellinie
-        const vAt = u => M[1] + (u - M[0]) * dv / du;                             // Lage der Flügelmittelfläche bei u
-        if (!(s * vAt(tw / 2) < bw / 2 - 1e-9)) continue;                         // kürzt der Flügel die Wand nicht, bleibt das Wandende rechtwinklig
-        const nrm = [-dv, du], cen = (tw / 2 - M[0]) * nrm[0] - M[1] * nrm[1], sg = cen > 0 ? -1 : 1;   // Normale zur Wandmitte hin (Wand bleibt erhalten)
-        const N = [sg * nrm[0], sg * nrm[1], 0];
-        endeEbene[s] = { i: s > 0 ? 1 : 3, N, d: N[0] * M[0] + N[1] * M[1], voll: s * vAt(0) < bw / 2 - 1e-9 && s * vAt(tw) < bw / 2 - 1e-9 };
+        ende[s] = u => M[1] + (u - M[0]) * dv / du;                               // v-Lage der Flügelmittelfläche bei u
       }
     }
-    const wandEnden = [endeEbene[1], endeEbene[-1]].filter(e => e && e.voll).map(e => ({ i: e.i, N: e.N, d: e.d }));
-    // v-Lage des Wandendes (Mittelfläche) an der Stelle u (wandbezogen)
-    const vEnde = (s, u) => { const e = endeEbene[s]; return e ? (e.d - e.N[0] * u) / e.N[1] : s * bw / 2; };
+    // v-Lage des Wandendes einer Wand mit Mittelebene u (wandbezogen)
+    const vEnde = (s, u) => (ende[s] ? ende[s](u) : s * bw / 2);
+
+    // Versatz: Widerlager- und Kammerwand bestehen aus zwei Abschnitten (−Y und +Y). Der +Y-Abschnitt ist mit seinem Flügel und
+    // seinem Teil der Bodenplatte um vsE parallel zur Brückenachse verschoben (positiv: zur Hinterfüllung). Die Versatzachse
+    // liegt parallel zur Brückenachse bei y = yV; dort enden beide Mittelflächen der Widerlagerwand (Wandstelle v0).
+    if (m.vsAn && !Number.isFinite(m.vsE)) return { fehler: "Versatz: Versatzmaß eingeben." };
+    const versatz = !!m.vsAn && Math.abs(m.vsE) > 1e-6, vsE = versatz ? m.vsE : 0;
+    const yV = Number.isFinite(m.vsY) ? m.vsY : 0, v0 = (yV + tw / 2 * sp) / cp;
+    const xmK = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;   // Mittelebene der Kammerwand
+    if (versatz && (m.kwAn === "ja" ? [tw / 2, xmK] : [tw / 2]).some(u => !(v0 > vEnde(-1, u) + 0.01 && v0 < vEnde(1, u) - 0.01)))
+      return { fehler: "Versatz: Die Versatzachse muss zwischen den beiden Wandenden liegen." };
+    const abschnitte = versatz ? [{ n: " −Y", dx: 0, s: -1 }, { n: " +Y", dx: vsE, s: 1 }] : [{ n: "", dx: 0, s: 0 }];
+    const vVon = (t, u) => (t.s === 1 ? v0 : vEnde(-1, u)), vBis = (t, u) => (t.s === -1 ? v0 : vEnde(1, u));
 
     const S = [];                                                                 // aufgehende Bauteile; die Bodenplatte wird am Ende vorangestellt
     // Widerlagerwand: Mittelebene u = t/2, von der Mittelfläche der Bodenplatte bis zur Oberkante; Wandenden rechtwinklig zur Wandachse
-    S.push(neu("Widerlagerwand", tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(vEnde(-1, tw / 2), vEnde(1, tw / 2), dF / 2, dF + hw), { ersatz: wandEnden }));
+    for (const t of abschnitte)
+      S.push(neu("Widerlagerwand" + t.n, tw, [tw / 2, 0, 0], [0, 1, 0], [0, 0, 1], R(vVon(t, tw / 2), vBis(t, tw / 2), dF / 2, dF + hw), t.dx));
 
     if (m.kwAn === "ja") {
       if (!(m.kwT > 0 && m.kwH > 0)) return { fehler: "Kammerwand: Dicke und Höhe müssen größer als 0 sein." };
       // Mittelebene: bündig = Rückseite der Kammerwand in der Rückseite der Widerlagerwand (u = tw); sonst eingegeben; leer: Wandmitte
-      const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;
-      S.push(neu("Kammerwand", m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(vEnde(-1, xm), vEnde(1, xm), dF + hw, dF + hw + m.kwH), { ersatz: wandEnden }));
+      const xm = xmK;
+      for (const t of abschnitte)
+        S.push(neu("Kammerwand" + t.n, m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(vVon(t, xm), vBis(t, xm), dF + hw, dF + hw + m.kwH), t.dx));
       if (xm - m.kwT / 2 < -1e-9 || xm + m.kwT / 2 > tw + 1e-9) hinweise.push("Die Kammerwand liegt nicht vollständig auf der Widerlagerwand.");
       if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – am Wandkopf exzentrisch koppeln.`);
+    }
+
+    // Starre Kopplung der Wandenden in der Versatzachse (SLNS), je Wand die Endkanten beider Abschnitte
+    const kopplung = [];
+    if (versatz) {
+      const paar = (name, u) => kopplung.push({ a: `${name} −Y`, b: `${name} +Y`, pa: GX([u, v0, 0], 0), pb: GX([u, v0, 0], vsE) });
+      paar("Widerlagerwand", tw / 2);
+      if (m.kwAn === "ja") paar("Kammerwand", xmK);
+      const luecke = vsE * sp * tw, hoehe = hw + (m.kwAn === "ja" ? m.kwH * m.kwT / tw : 0);
+      info.push(`Versatz: Abschnitt +Y um ${fmt(vsE, 3)} m parallel zur Brückenachse verschoben (positiv = zur Hinterfüllung), Versatzachse bei y = ${fmt(yV, 3)} m; die Wandenden sind dort starr gekoppelt.`);
+      if (luecke > 1e-6) hinweise.push(`Versatz: Der Beton zwischen den beiden Wandenden (rd. ${fmt(luecke * hoehe, 2)} m³ über OK Bodenplatte) ist im Schalenmodell nicht enthalten; das Gewicht ggf. als Last ergänzen.`);
+      if (luecke < -1e-6) hinweise.push(`Versatz: Die beiden Wandabschnitte überlappen sich in Wandrichtung um ${fmt(Math.abs(vsE * sp), 3)} m; Lage und Vorzeichen des Versatzes prüfen.`);
+    }
+
+    // Lagerpunkte auf OK Widerlagerwand: Wandpunkt auf der Mittelfläche (Netzpunkt) und bei Ausmitte ein eigener, starr angeschlossener Punkt
+    const lager = [], liste = Widerlager.lagerListe(m.lagY);
+    for (const [i, l] of liste.entries()) {
+      if (l.falsch) return { fehler: `Lagerpunkte: „${String(l.text).replace(/[<>&]/g, "")}“ ist nicht lesbar. Schreibweise: y; y; … oder y/Abstand.` };
+      const a = Number.isFinite(l.a) ? l.a : Number.isFinite(m.lagA) ? m.lagA : tw / 2, v = (l.y + a * sp) / cp;
+      const t = versatz ? abschnitte[v <= v0 ? 0 : 1] : abschnitte[0];
+      if (a < -1e-9 || a > tw + 1e-9) return { fehler: `Lagerpunkt ${i + 1}: Der Abstand von der Wandvorderseite muss zwischen 0 und der Wanddicke liegen.` };
+      if (v < vVon(t, tw / 2) - 1e-9 || v > vBis(t, tw / 2) + 1e-9) return { fehler: `Lagerpunkt ${i + 1}: y = ${fmt(l.y, 3)} m liegt außerhalb der Widerlagerwand.` };
+      lager.push({ name: `Lager ${i + 1}`, wand: "Widerlagerwand" + t.n, p: GX([a, v, dF + hw], t.dx), w: GX([tw / 2, v, dF + hw], t.dx), a });
     }
 
     const fluegelMasse = [];                                                      // Flügelgeometrie (wandbezogen) für die Maßketten
     const fluegelEnden = [];                                                      // Eckpunkte der freien Flügelenden (Prüfung gegen die Bodenplatte)
     if (m.fwAn !== "keine") {
       if (!(m.fwL > 0 && m.fwT > 0 && m.fwH1 > 0 && m.fwH2 >= 0)) return { fehler: "Flügelwand: Länge, Dicke und Höhe am Anschluss müssen größer als 0 sein, die Endhöhe ≥ 0." };
+      if (m.fwAn === "beide" && Number.isFinite(m.fwLm) && !(m.fwLm > 0)) return { fehler: "Flügelwand −Y: Die Länge muss größer als 0 sein." };
       if (!(m.fwW >= 0 && m.fwW < 90)) return { fehler: "Flügelwand: Winkel zwischen 0° und 90° eingeben." };
       const xA = Number.isFinite(m.fwX) ? m.fwX : tw, a = m.fwW * Math.PI / 180, tf = m.fwT;
       const dPhi = phi;                                                           // Flügelwinkel bezogen auf die Brückenachse (0° = parallel)
@@ -369,13 +412,13 @@ class Widerlager {
         const d = [Math.cos(th), Math.sin(th), 0], nin = [s * Math.sin(th), -s * Math.cos(th), 0];  // Richtung und Normale zur Mitte hin
         const M0 = [xA + tf / 2 * nin[0], s * bw / 2 + tf / 2 * nin[1], 0];                         // Mittellinie: Außenkante an der Wandecke um t/2 nach innen
         const s0 = Math.min(0, (tw / 2 - M0[0]) / d[0]);                                            // Beginn an der Mittelebene der Widerlagerwand
-        const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2;
-        const poly = [[s0, b], [m.fwL, b], [m.fwL, h2], [0, h1]];
+        const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2, dx = s > 0 ? vsE : 0;                 // Flügel +Y gehört zum versetzten Abschnitt
+        const eigen = s < 0 && m.fwAn === "beide" && Number.isFinite(m.fwLm), len = eigen ? m.fwLm : m.fwL;
+        const poly = [[s0, b], [len, b], [len, h2], [0, h1]];
         if (s0 < -1e-9) poly.push([s0, h1]);
-        S.push(neu(name, tf, M0, d, [0, 0, 1], poly,
-          s0 < -1e-9 ? { ersatz: { i: poly.length - 1, N: [-1, 0, 0], d: -tw / 2 } } : {}));       // Volumen beginnt an der Mittelebene der Wand
-        fluegelMasse.push({ name, M0, d, nin, tf });
-        fluegelEnden.push({ name, E: [-1, 1].map(f => G([M0[0] + m.fwL * d[0] + f * tf / 2 * nin[0], M0[1] + m.fwL * d[1] + f * tf / 2 * nin[1], 0])) });
+        S.push(neu(name, tf, M0, d, [0, 0, 1], poly, dx));                        // vorderes Ende rechtwinklig zur Flügelrichtung
+        fluegelMasse.push({ name, M0, d, nin, tf, len, dx, feld: eigen ? "fwLm" : "fwL" });
+        fluegelEnden.push({ name, E: [-1, 1].map(f => GX([M0[0] + len * d[0] + f * tf / 2 * nin[0], M0[1] + len * d[1] + f * tf / 2 * nin[1], 0], dx)) });
       }
     }
 
@@ -388,7 +431,8 @@ class Widerlager {
     let uV, uH, yMin, yMax;                         // Vorder-/Hinterkante (u) und Seitenkanten (y)
     if (ueber) {
       const fuss = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben]; });
-      const us = fuss.map(uvon), ys = fuss.map(p => p[1]);
+      const ys = fuss.map(p => p[1]);                                             // u je Abschnitt ohne Versatz: beide Plattenteile gleich breit
+      const us = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben].map(p => uvon(Vek.add(p, [sc.dx, 0, 0], -1))); });
       uV = Math.min(...us) - m.bpUeV; uH = Math.max(...us) + m.bpUeH;
       yMin = Math.min(...ys) - m.bpUeS; yMax = Math.max(...ys) + m.bpUeS;
     } else if (m.bpMittig) {                                                      // mittig: Breite B, Mitte = Mitte der aufgehenden Bauteile
@@ -403,13 +447,27 @@ class Widerlager {
       yMin = Math.min(...ys) - m.bpRandM; yMax = Math.max(...ys) + m.bpRandP;
     }
     const P = (y, u) => [(u + y * sp) / cp, y];                                   // Schnitt der Wandparallelen u mit der Geraden y = konst.
-    const bpEcken = [P(yMin, uV), P(yMin, uH), P(yMax, uH), P(yMax, uV)];         // Grundriss der Bodenplatte im Modellsystem
-    S.unshift(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], bpEcken, { grund: true }));
+    const bpEcken = [P(yMin, uV), P(yMin, uH), P(yMax, uH), P(yMax, uV)];         // Grundriss der Bodenplatte im Modellsystem (ohne Versatz)
+    let bpTeile = null;                                                           // mit Versatz: konvexe Streifen parallel zur Brückenachse
+    if (versatz) {
+      // Versatzflanken vorne/hinten parallel zur Brückenachse; Vorgabe: in Verlängerung der Wandfuge (rechtwinklig zur Wandachse)
+      const yF = yV + (Number.isFinite(m.bpVsV) ? m.bpVsV : (tw / 2 - uV) * sp), yR = yV + (Number.isFinite(m.bpVsH) ? m.bpVsH : (tw / 2 - uH) * sp);
+      if (![yF, yR].every(y => y > yMin + 0.01 && y < yMax - 0.01)) return { fehler: "Versatz: Die Versatzflanken der Bodenplatte müssen zwischen den Seitenkanten der Platte liegen." };
+      if (Math.abs(yF - yR) > 1e-6 && (uH - uV) / cp + (yR < yF ? vsE : -vsE) < 0.01) return { fehler: "Versatz: Die Bodenplatte wird zwischen den Versatzflanken zu schmal oder unterbrochen. Versatzmaß oder Flanken ändern." };
+      const vor = (y, plus) => Vek.add([...P(y, uV), 0], [plus ? vsE : 0, 0, 0]).slice(0, 2), hin = (y, plus) => Vek.add([...P(y, uH), 0], [plus ? vsE : 0, 0, 0]).slice(0, 2);
+      const y1 = Math.min(yF, yR), y2 = Math.max(yF, yR), streifen = [[yMin, y1], [y1, y2], [y2, yMax]].filter(([a, b]) => b - a > 1e-6);
+      bpTeile = streifen.map(([a, b]) => {
+        const ym = (a + b) / 2, pV = ym > yF, pH = ym > yR;                       // Vorder-/Hinterkante gehört zum versetzten Abschnitt?
+        return [vor(a, pV), hin(a, pH), hin(b, pH), vor(b, pV)];
+      });
+      info.push(`Bodenplatte mit Versatz: Flanke vorne bei y = ${fmt(yF, 3)} m, hinten bei y = ${fmt(yR, 3)} m (von der Versatzachse ${fmt(yF - yV, 3)} m bzw. ${fmt(yR - yV, 3)} m).`);
+    }
+    S.unshift(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], bpTeile ? bpTeile[0] : bpEcken, { grund: true, teile: bpTeile }));
     info.push(schief
       ? `Bodenplatte (Parallelogramm): ${fmt(uH - uV, 3)} m senkrecht zur Wand, ${fmt(yMax - yMin, 3)} m rechtwinklig zur Brückenachse (Seitenkanten bei y = ${fmt(yMin, 3)} / ${fmt(yMax, 3)} m); Vorderkante ${fmt(-uV, 3)} m vor der Wandvorderseite.`
       : `Bodenplatte: ${fmt(uH - uV, 3)} m × ${fmt(yMax - yMin, 3)} m (Seitenkanten bei y = ${fmt(yMin, 3)} / ${fmt(yMax, 3)} m); Vorderkante ${fmt(-uV, 3)} m vor der Wandvorderseite.`);
     for (const { name, E } of fluegelEnden)
-      if (E.some(p => !Widerlager._imPolygon(p, bpEcken, 1e-7))) hinweise.push(`${name}: Das Ende ragt über die Bodenplatte hinaus.`);
+      if (E.some(p => !(bpTeile || [bpEcken]).some(t => Widerlager._imPolygon(p, t, 1e-7)))) hinweise.push(`${name}: Das Ende ragt über die Bodenplatte hinaus.`);
 
     // Maßketten für die 3D-Ansicht (wandbezogen aufgebaut, im Modellsystem gespeichert)
     const masse = [], K = Bauwerk.kette, L = (u, v, z) => G([u, v, z]);
@@ -419,30 +477,49 @@ class Widerlager {
       [["Vorsprung vor der Wand", ueber ? "bpUeV" : "bpLv"], ["Dicke Widerlagerwand", "wwT"], ["Bodenplatte hinter der Wand", ueber ? "bpUeH" : "bpLh"]],
       ["Bodenplatte senkrecht zur Wand", null], [L(uV, vS, 0)]);
     const fM = ueber ? "bpUeS" : m.bpMittig ? "bpB" : "bpRandM", fP = ueber ? "bpUeS" : m.bpMittig ? "bpB" : "bpRandP";
-    K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, vEnde(-1, tw / 2), 0), L(tw / 2, vEnde(1, tw / 2), 0), L(uV, ecke[3][1], 0)], L(-1, 0, 0), "grundriss",
+    const LX = (u, v, z, dx) => GX([u, v, z], dx);                                // wie L, im versetzten Abschnitt
+    if (versatz) {
+      K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, vEnde(-1, tw / 2), 0), L(tw / 2, v0, 0)], L(-1, 0, 0), "grundriss",
+        [["Bodenplatte seitlich (−Y)", fM], ["Widerlagerwand −Y bis Versatzachse", "vsY"]]);
+      K(masse, [LX(tw / 2, v0, 0, vsE), LX(tw / 2, vEnde(1, tw / 2), 0, vsE), LX(uV, ecke[3][1], 0, vsE)], L(-1, 0, 0), "grundriss",
+        [["Widerlagerwand +Y ab Versatzachse", "vsY"], ["Bodenplatte seitlich (+Y)", fP]], null, [LX(uV, ecke[3][1], 0, vsE)]);
+      K(masse, [L(tw / 2, v0, dF + hw), LX(tw / 2, v0, dF + hw, vsE)], [0, 0, 1], "grundriss", [["Versatz parallel zur Brückenachse", "vsE"]], null,
+        m.kwAn === "ja" ? [L(tw / 2, v0, dF + hw + m.kwH)] : []);
+    } else K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, vEnde(-1, tw / 2), 0), L(tw / 2, vEnde(1, tw / 2), 0), L(uV, ecke[3][1], 0)], L(-1, 0, 0), "grundriss",
       [["Bodenplatte seitlich (−Y)", fM], ["Breite Widerlagerwand", "wwB"], ["Bodenplatte seitlich (+Y)", fP]],
       ["Bodenplatte entlang der Vorderkante", !ueber && m.bpMittig ? "bpB" : null]);
-    const v0 = vEnde(-1, 0), hPkt = [L(0, v0, 0), L(0, v0, dF), L(0, v0, dF + hw)], hAbs = [["Dicke Bodenplatte", "bpD"], ["Höhe Widerlagerwand", "wwH"]];
+    const vH = vEnde(-1, 0), hPkt = [L(0, vH, 0), L(0, vH, dF), L(0, vH, dF + hw)], hAbs = [["Dicke Bodenplatte", "bpD"], ["Höhe Widerlagerwand", "wwH"]];
     if (m.kwAn === "ja") {
       const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2, zk = dF + hw + m.kwH;
-      hPkt.push(L(0, v0, zk)); hAbs.push(["Höhe Kammerwand", "kwH"]);
-      K(masse, [L(xm - m.kwT / 2, vEnde(1, xm), zk), L(xm + m.kwT / 2, vEnde(1, xm), zk)], [0, 0, 1], "bauteil", [["Dicke Kammerwand", "kwT"]]);
+      hPkt.push(L(0, vH, zk)); hAbs.push(["Höhe Kammerwand", "kwH"]);
+      K(masse, [LX(xm - m.kwT / 2, vEnde(1, xm), zk, vsE), LX(xm + m.kwT / 2, vEnde(1, xm), zk, vsE)], [0, 0, 1], "bauteil", [["Dicke Kammerwand", "kwT"]]);
     }
     K(masse, hPkt, L(0, -1, 0), "hoehe", hAbs, ["Gesamthöhe", null], [L(0, vS, 0)]);
-    for (const { name, M0, d, nin, tf } of fluegelMasse) {
-      const O = (s, z, f = 0) => L(M0[0] - nin[0] * tf / 2 + d[0] * s + f * nin[0] * tf, M0[1] - nin[1] * tf / 2 + d[1] * s + f * nin[1] * tf, z);
+    for (const { name, M0, d, nin, tf, len, dx, feld } of fluegelMasse) {
+      const O = (s, z, f = 0) => LX(M0[0] - nin[0] * tf / 2 + d[0] * s + f * nin[0] * tf, M0[1] - nin[1] * tf / 2 + d[1] * s + f * nin[1] * tf, z, dx);
       const aus = G([-nin[0], -nin[1], 0]), vor = G([d[0], d[1], 0]);
-      K(masse, [O(0, dF), O(m.fwL, dF)], aus, "bauteil", [[`${name}: Länge`, "fwL"]]);
+      K(masse, [O(0, dF), O(len, dF)], aus, "bauteil", [[`${name}: Länge`, feld]]);
       K(masse, [O(0, dF), O(0, dF + m.fwH1)], aus, "hoehe", [[`${name}: Höhe am Anschluss`, "fwH1"]]);
-      if (m.fwH2 > 0) K(masse, [O(m.fwL, dF), O(m.fwL, dF + m.fwH2)], vor, "hoehe", [[`${name}: Höhe am freien Ende`, "fwH2"]]);
-      K(masse, [O(m.fwL, dF + m.fwH2), O(m.fwL, dF + m.fwH2, 1)], vor, "bauteil", [[`${name}: Dicke`, "fwT"]]);
+      if (m.fwH2 > 0) K(masse, [O(len, dF), O(len, dF + m.fwH2)], vor, "hoehe", [[`${name}: Höhe am freien Ende`, "fwH2"]]);
+      K(masse, [O(len, dF + m.fwH2), O(len, dF + m.fwH2, 1)], vor, "bauteil", [[`${name}: Dicke`, "fwT"]]);
     }
     if (schief) masse.push({ typ: "winkel", c: [0, 0, dF], e1: [1, 0, 0], e2: [qW[0], qW[1], 0], rad: Math.min(3, Math.max(1, bw / 4)), gruppe: "grundriss",
       name: "Kreuzungswinkel Brückenachse / Wandachse", feld: "swW", text: m.swEinh === "grad" ? `α = ${fmt(alpha, 2)}°` : `α = ${fmt(alpha / 0.9, 2)} gon` });
 
     const flip = m.xrichtung === "bruecke", zRef = m.zref === "ok" ? -dF : 0;
-    const erg = Bauwerk.auswerten(S, { flip, zRef, fort: m.nummer === "fort", gamma: m.gamma, hinweise,
-      nummern: { Bodenplatte: 100, Widerlagerwand: 200, Kammerwand: 300, "Flügelwand +Y": 400, "Flügelwand −Y": 500 } });
+    // Mit Versatz erhält die Bodenplatte den Bereich ab 1000: Sie hat dann mehr Linien, als in einem Hunderterbereich Platz finden.
+    const erg = Bauwerk.auswerten(S, { flip, zRef, fort: m.nummer === "fort", gamma: m.gamma, hinweise, kopplung, zusatz: lager.map(l => l.w),
+      nummern: { Bodenplatte: versatz ? 1000 : 100, Widerlagerwand: 200, Kammerwand: 300, "Flügelwand +Y": 400, "Flügelwand −Y": 500,
+        "Widerlagerwand −Y": 200, "Kammerwand −Y": 300, "Widerlagerwand +Y": 600, "Kammerwand +Y": 700 } });
+    // Lagerpunkte: Nummern ab 901 bzw. fortlaufend; ref = Wandpunkt auf der Mittelfläche; mittig stehende Lager nutzen den Wandpunkt selbst
+    const TA = p => [flip ? -p[0] : p[0], p[1], p[2] + zRef];
+    let nrL = m.nummer === "fort" ? Math.max(...erg.bauteile.flatMap(b => b.punkte.map(p => p.nr))) : 900;
+    erg.lager = lager.map(l => {
+      const w = TA(l.w), p = TA(l.p), wand = erg.bauteile.find(b => b.name === l.wand);
+      const ref = wand.punkte.find(q => Math.hypot(q.x - w[0], q.y - w[1], q.z - w[2]) < 1e-5), mittig = Math.abs(l.a - tw / 2) < 1e-6;
+      return { name: l.name, wand: l.wand, ref: ref ? ref.nr : null, mittig, nr: mittig && ref ? ref.nr : ++nrL, x: p[0], y: p[1], z: p[2] };
+    });
+    if (erg.lager.length) info.push(`${erg.lager.length} Lagerpunkt(e) auf OK Widerlagerwand; Lager außerhalb der Wandmittelfläche sind starr an die Wand angeschlossen.`);
     erg.info = info;
     erg.masse = Bauwerk.masseAusgeben(masse, flip, zRef);
     return erg;
@@ -532,6 +609,8 @@ class ModellZeichnung {
         belegt.add(key); g.fillText(p.nr, X(q) + 3, Y(q) - 3);
       }
     }
+    g.fillStyle = "#1a9850";
+    (erg.lager || []).forEach((l, i) => { const q = koord(l); g.fillRect(X(q) - 3, Y(q) - 3, 6, 6); if (iv === 1) g.fillText(`L${i + 1}`, X(q) + 6, Y(q) + 9); });
     const gew = erg.bauteile.flatMap(b => b.punkte).find(p => p.nr === sel);
     if (gew) { g.strokeStyle = "#e60023"; g.lineWidth = 2; g.beginPath(); g.arc(X(koord(gew)), Y(koord(gew)), 6, 0, 7); g.stroke(); }
     g.fillStyle = "#555"; g.textAlign = "left"; g.fillText(titel, 6, 12);
@@ -630,6 +709,7 @@ class Modell3D {
       g.globalAlpha = 1;
     }
 
+    this._zusatz(g, P);
     this._masse(g, P, R * 0.07);
 
     // Punktnummern bzw. gewählter Punkt
@@ -647,6 +727,26 @@ class Modell3D {
       }
     }
     this._achsen(g, h);
+  }
+
+  /** Starrkopplungen (gestrichelte Verbindung der gekoppelten Wandenden) und Lagerpunkte (Quadrat mit Nummer) */
+  _zusatz(g, P) {
+    const da = n => this.sichtbar[n] !== false;
+    g.save(); g.strokeStyle = g.fillStyle = "#c2185b"; g.font = "bold 11px sans-serif"; g.textAlign = "left";
+    for (const k of this.erg.kopplungen || []) {
+      if (!da(k.a) || !da(k.b)) continue;
+      g.lineWidth = 2; g.setLineDash([]); g.beginPath();
+      for (const q of [k.pa, k.pb]) { const u = P([q[0], q[1], k.z0]), o = P([q[0], q[1], k.z1]); g.moveTo(u.x, u.y); g.lineTo(o.x, o.y); }
+      g.stroke(); g.lineWidth = 1.2; g.setLineDash([5, 3]); g.beginPath();
+      for (let i = 0; i <= 6; i++) { const z = k.z0 + (k.z1 - k.z0) * i / 6, a = P([k.pa[0], k.pa[1], z]), b = P([k.pb[0], k.pb[1], z]); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); }
+      g.stroke();
+    }
+    g.setLineDash([]); g.fillStyle = "#1a9850"; g.strokeStyle = "#fff"; g.lineWidth = 1;
+    (this.erg.lager || []).forEach((l, i) => {
+      if (!da(l.wand)) return;
+      const q = P([l.x, l.y, l.z]); g.fillRect(q.x - 5, q.y - 5, 10, 10); g.strokeRect(q.x - 5, q.y - 5, 10, 10); g.fillText(`L${i + 1}`, q.x + 8, q.y + 4);
+    });
+    g.restore();
   }
 
   /**
@@ -1022,6 +1122,11 @@ class ModellSeite {
       for (const f of b.flaechen) h += `<tr class="${f.ueb ? "ueb" : ""}"><td>${f.nr}</td><td style="text-align:left;white-space:normal">${f.gruppe} (${f.grp})${f.mit ? `<br><small>überlappt mit ${f.mit}</small>` : ""}</td><td>${f.pn.join(" ")}</td><td>${fmt(f.A, 2)}</td></tr>`;
       h += "</table>";
     });
+    if (erg.lager && erg.lager.length) {
+      h += `<h4 class="koord-titel">Lagerpunkte</h4><table class="koord"><tr><th>Nr</th><th>X [m]</th><th>Y [m]</th><th>Z [m]</th><th>Anschluss</th></tr>`;
+      for (const l of erg.lager) h += `<tr><td>${l.nr}</td>${ModellSeite.sofiKoord([l.x, l.y, l.z], art).map(v => `<td>${fmt(v, 3)}</td>`).join("")}<td>${l.mittig ? "Wandpunkt" : `starr an ${l.ref}`}</td></tr>`;
+      h += "</table>";
+    }
     return h;
   }
 
@@ -1075,12 +1180,35 @@ class ModellSeite {
       });
       linien.set(b, tab);
     }
+    // Starre Kopplung (SLNS) der Wandenden: Linien gleicher Höhenlage paarweise; beide von unten nach oben gerichtet, da SOFiSTiK
+    // beide Linien gleich unterteilt und die Knoten in Linienrichtung einander zuordnet. Die Partnerlinie steht vor der gekoppelten Linie.
+    const koppel = new Map(), richtung = new Map();                              // Liniennummer → Partnerlinie bzw. [unterer, oberer Punkt]
+    for (const k of this.erg.kopplungen || []) {
+      const kanten = (name, q) => {
+        const b = this.erg.bauteile.find(x => x.name === name), pkt = new Map(b.punkte.map(p => [String(p.nr), p])), aus = [];
+        for (const [key, nr] of linien.get(b)) {
+          const [p1, p2] = key.split("-").map(n => pkt.get(n));
+          if ([p1, p2].every(p => Math.hypot(p.x - q[0], p.y - q[1]) < 1e-5)) aus.push({ nr, u: p1.z < p2.z ? p1 : p2, o: p1.z < p2.z ? p2 : p1 });
+        }
+        return aus;
+      };
+      const ka = kanten(k.a, k.pa);
+      for (const l of kanten(k.b, k.pb)) {
+        const p = ka.find(x => Math.abs(x.u.z - l.u.z) < 1e-5 && Math.abs(x.o.z - l.o.z) < 1e-5);
+        if (!p) { console.warn(`Starrkopplung: keine Partnerlinie zu SLN ${l.nr}`); continue; }
+        koppel.set(l.nr, p.nr); richtung.set(l.nr, [l.u.nr, l.o.nr]); richtung.set(p.nr, [p.u.nr, p.o.nr]);
+      }
+    }
     const spt = [], sln = [], sar = [];
     for (const b of bauteile) {
       const tab = linien.get(b);
       b.punkte.forEach(p => spt.push(`SPT ${p.nr} ${ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(z).join(" ")}`));
       sln.push(`// ${b.name}`);
-      for (const [key, nr] of tab) { const [a, e] = key.split("-"); sln.push(`SLN ${nr} ${a} ${e}`); }
+      for (const [key, nr] of tab) {
+        const [a, e] = richtung.get(nr) || key.split("-");
+        sln.push(`SLN ${nr} ${a} ${e}`);
+        if (koppel.has(nr)) sln.push(`SLNS FIX KF REFT >SLN REF ${koppel.get(nr)}`);          // starre Kopplung in der Versatzachse
+      }
       sar.push(`// ${b.name} (t = ${(+b.t.toFixed(3))} m)`);
       for (const f of b.flaechen) {
         const rand = f.pn.map((a, i) => {
@@ -1092,6 +1220,13 @@ class ModellSeite {
         const teile = [`SAR NR ${f.nr}`, m.sofMnr ? `MNR ${m.sofMnr}` : "", m.sofMbw ? `MBW ${m.sofMbw}` : "", `T ${+(f.t * 1000).toFixed(1)}[mm]`, `BEZ '${ModellSeite.bezeichnung(f.gruppe)}'`, `GRP ${f.grp}`,
           gebettet && m.sofCB ? `CB ${m.sofCB}` : "", gebettet && m.sofCT ? `CT ${m.sofCT}` : "", m.sofMctl ? "MCTL REGM" : ""];
         sar.push(teile.filter(Boolean).join(" "), `SARB TYP AUS NL ${rand.join(",")}`);
+      }
+    }
+    if (bauteile === this.erg.bauteile && this.erg.lager && this.erg.lager.length) {   // Lagerpunkte nur bei Ausgabe des Gesamtmodells
+      spt.push("// Lagerpunkte auf OK Widerlagerwand");
+      for (const l of this.erg.lager) {
+        if (l.mittig) { spt.push(`// ${l.name} = SPT ${l.nr}`); continue; }
+        spt.push(`SPT ${l.nr} ${ModellSeite.sofiKoord([l.x, l.y, l.z], m.zachse).map(z).join(" ")} BEZ '${l.name}'`, `SPTP KF REF ${l.ref}`);
       }
     }
     return { spt, sln, sar };
@@ -1122,7 +1257,8 @@ class ModellSeite {
       return [...this._sofiKopf(m), "", ...s.spt, "", ...s.sln, "", ...s.sar, "", "ENDE"].join("\n");
     }
     if (art === "flaechen") return bauteile.flatMap(b => b.flaechen.map(f => [f.nr, f.grp, z(f.t, 3), ...f.pn].join("\t"))).join("\n");
-    return bauteile.flatMap(b => b.punkte.map(p => [p.nr, ...ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(v => z(v, 4))].join("\t"))).join("\n");
+    const zusatz = bauteile === this.erg.bauteile ? [{ punkte: (this.erg.lager || []).filter(l => !l.mittig) }] : [];
+    return [...bauteile, ...zusatz].flatMap(b => b.punkte.map(p => [p.nr, ...ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(v => z(v, 4))].join("\t"))).join("\n");
   }
 
   async _kopiere(i, art) {
@@ -1135,7 +1271,7 @@ class ModellSeite {
 
 /** Reiter „Widerlager“ */
 class ModellierungSeite extends ModellSeite {
-  static FELDER = ["mo-swW", "mo-swEinh", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpMittig", "mo-bpRandM", "mo-bpRandP", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
+  static FELDER = ["mo-swW", "mo-swEinh", "mo-vsAn", "mo-vsE", "mo-vsY", "mo-bpVsV", "mo-bpVsH", "mo-fwLm", "mo-lagY", "mo-lagA", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpMittig", "mo-bpRandM", "mo-bpRandP", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
     "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl",
     "mo-zachse", "mo-sofHmin", "mo-sofTol", "mo-sofMesh", "mo-sofGdiv"];
 
@@ -1161,7 +1297,7 @@ class ModellierungSeite extends ModellSeite {
 
   /** Parameter (Schlüssel ohne Präfix) */
   static BEISPIEL() {
-    return { swW: 100, swEinh: "gon", bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpMittig: true, bpRandM: 0.5, bpRandP: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
+    return { swW: 100, swEinh: "gon", vsAn: false, vsE: 1.5, vsY: 0, bpVsV: NaN, bpVsH: NaN, fwLm: NaN, lagY: "", lagA: NaN, bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpMittig: true, bpRandM: 0.5, bpRandP: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
       fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
       zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
