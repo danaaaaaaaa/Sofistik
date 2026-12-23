@@ -184,16 +184,17 @@ class Bauwerk {
       const knoten = [];                                                           // neue Knoten dieses Bauteils
       const nr0 = o.fort ? nPkt : basis + 1, fnr0 = o.fort ? nFl : basis + 1;
       const knotenNr = p => {                                                      // Punkt global eindeutig: an gleicher Stelle gilt die Nummer des ersten Bauteils
-        const key = p.map(v => Math.round(v * 1e5)).join("|");
-        if (!knotenGlobal.has(key)) { const q = { nr: nr0 + knoten.length, x: p[0], y: p[1], z: p[2] }; knotenGlobal.set(key, q.nr); knoten.push(q); alleKnoten.push(q); }
-        return knotenGlobal.get(key);
+        const nah = alleKnoten.find(q => Math.hypot(q.x - p[0], q.y - p[1], q.z - p[2]) < 0.03);   // Punkte bis 3 cm auseinander sind ein Knoten (Vernetzungstoleranz)
+        if (nah) return nah.nr;
+        const q = { nr: nr0 + knoten.length, x: p[0], y: p[1], z: p[2] }; knoten.push(q); alleKnoten.push(q);
+        return q.nr;
       };
       const grp = Bauwerk.GRUPPENNR[sc.name] || basis / 10, flaechen = [];
       let aFrei = 0, aUeb = 0;
       teile.forEach((tl, i) => {
         const pts = tl.poly.map(([s, v]) => T(sc.punkt(s, v))), A = Math.abs(Poly2.flaeche(tl.poly));
         const gname = tl.ueb ? `${sc.name} Überlappungsbereich` : sc.name;
-        flaechen.push({ nr: fnr0 + i, pn: Bauwerk._randpunkte(pts, eckpunkte).map(knotenNr), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + Bauwerk.UEB_OFFSET : grp, t: sc.t });
+        flaechen.push({ nr: fnr0 + i, pn: Bauwerk._ohneDoppelte(Bauwerk._randpunkte(pts, eckpunkte).map(knotenNr)), ueb: tl.ueb, mit: tl.mit, A, gruppe: gname, grp: tl.ueb ? grp + Bauwerk.UEB_OFFSET : grp, t: sc.t });
         if (tl.ueb) aUeb += A; else aFrei += A;
         const ring = sc.ring(tl.poly);
         koerper.push(Bauwerk._koerper(pts, ring.unten.map(T), ring.oben.map(T), Tn(sc.n), gname, tl.ueb, sc.grund, farbe));
@@ -205,7 +206,7 @@ class Bauwerk {
     });
     const v = bauteile.reduce((s, b) => s + (b.aFrei + b.aUeb) * b.t, 0), vUeb = bauteile.reduce((s, b) => s + b.aUeb * b.t, 0);
     for (const k of kopplungen) {                                                 // Höhenbereich der gekoppelten Kante
-      const ids = new Set(bauteile.find(b => b.name === k.a).flaechen.flatMap(f => f.pn)); const zs = alleKnoten.filter(p => ids.has(p.nr) && lot([p.x, p.y], k.pa)).map(p => p.z);
+      const ids = new Set(bauteile.find(b => b.name === k.a).flaechen.flatMap(f => f.pn)); const zs = alleKnoten.filter(p => ids.has(p.nr) && Math.hypot(p.x - k.pa[0], p.y - k.pa[1]) < 0.035).map(p => p.z);
       k.z0 = Math.min(...zs); k.z1 = Math.max(...zs);
     }
     return { bauteile, koerper, gruppen, kopplungen, knoten: alleKnoten, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
@@ -218,6 +219,14 @@ class Bauwerk {
    * @param {number[][]} pts Eckpunkte der Fläche, @param {number[][]} alle alle Eckpunkte des Modells
    * @returns {number[][]} Umrandungspunkte in unveränderter Umlaufrichtung
    */
+  /** Aufeinanderfolgende doppelte Eckpunkte (auch am Umlauf) entfernen */
+  static _ohneDoppelte(ids) {
+    const out = [];
+    for (const n of ids) if (out.length === 0 || out[out.length - 1] !== n) out.push(n);
+    while (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
+    return out;
+  }
+
   static _randpunkte(pts, alle) {
     const TOL = 1e-6, out = [], gleich = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < TOL;
     pts.forEach((p, i) => {
@@ -416,11 +425,12 @@ class Widerlager {
         if (Math.cos(th) < 0.05) return { fehler: `${name}: Die Flügelrichtung verläuft nahezu parallel zur Wand oder nach vorn (Winkel zur Wandnormalen ${fmt(Math.abs(th) * 180 / Math.PI, 1)}°). Flügelwinkel oder Kreuzungswinkel ändern.` };
         const d = [Math.cos(th), Math.sin(th), 0], nin = [s * Math.sin(th), -s * Math.cos(th), 0];  // Richtung und Normale zur Mitte hin
         const M0 = [xA + tf / 2 * nin[0], s * bw / 2 + tf / 2 * nin[1], 0];                         // Mittellinie: Außenkante an der Wandecke um t/2 nach innen
-        const s0 = Math.min(0, (tw / 2 - M0[0]) / d[0]);                                            // Beginn an der Mittelebene der Widerlagerwand
+        const sEx = (tw / 2 - M0[0]) / d[0], nahe = Math.abs(sEx) < 0.05;   // Flügelanfang liegt (nahe) auf der Wandmitte
+        const s0 = nahe ? sEx : Math.min(0, sEx);                              // Beginn an der Mittelebene der Widerlagerwand
         const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2, dx = s > 0 ? vsV : [0, 0, 0];                 // Flügel +Y gehört zum versetzten Abschnitt
         const eigen = s < 0 && m.fwAn === "beide" && Number.isFinite(m.fwLm), len = eigen ? m.fwLm : m.fwL;
-        const poly = [[s0, b], [len, b], [len, h2], [0, h1]];
-        if (s0 < -1e-9) poly.push([s0, h1]);
+        const poly = nahe ? [[s0, b], [len, b], [len, h2], [s0, h1]] : [[s0, b], [len, b], [len, h2], [0, h1]];
+        if (!nahe && s0 < -1e-9) poly.push([s0, h1]);
         S.push(neu(name, tf, M0, d, [0, 0, 1], poly, dx));                        // vorderes Ende rechtwinklig zur Flügelrichtung
         fluegelMasse.push({ name, M0, d, nin, tf, len, dx, feld: eigen ? "fwLm" : "fwL" });
         fluegelEnden.push({ name, E: [-1, 1].map(f => GX([M0[0] + len * d[0] + f * tf / 2 * nin[0], M0[1] + len * d[1] + f * tf / 2 * nin[1], 0], dx)) });
@@ -461,7 +471,17 @@ class Widerlager {
       const lage = vsWinkel ? vvon : (p => p[1]);
       const minL = Math.min(...bpEcken.map(lage)), maxL = Math.max(...bpEcken.map(lage));
       if (!(v0 > minL + 0.01 && v0 < maxL - 0.01) && !vsWinkel) return { fehler: "Versatz: Die Versatzachse muss durch die Bodenplatte verlaufen (y zwischen den Plattenseiten)." };
-      const teilen = (poly, sg) => { const out = []; for (let i = 0; i < poly.length; i++) { const A = poly[i], B = poly[(i + 1) % poly.length], fa = sg * f(A), fb = sg * f(B); if (fa >= -1e-12) out.push(A); if ((fa > 1e-12 && fb < -1e-12) || (fa < -1e-12 && fb > 1e-12)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } return out; };
+      const sn = p => (Math.abs(f(p)) < 0.02 ? 0 : f(p));
+      const teilen = (poly, sg) => {
+        const out = [];
+        for (let k = 0; k < poly.length; k++) {
+          const A = poly[k], B = poly[(k + 1) % poly.length];
+          const fa = sg * sn(A), fb = sg * sn(B);                       // Punkte weniger als 2 cm von der Teilung liegen auf ihr
+          if (fa >= -1e-12) out.push(A);
+          if ((fa > 1e-12 && fb < -1e-12) || (fa < -1e-12 && fb > 1e-12)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+        }
+        return out;
+      };
       const unten = teilen(bpEcken, -1), oben = teilen(bpEcken, 1).map(p => Vek.add([p[0], p[1], 0], vsV).slice(0, 2));
       bpTeile = [unten, oben].filter(q => q.length >= 3);
       info.push(vsWinkel
@@ -522,7 +542,7 @@ class Widerlager {
     let nrL = m.nummer === "fort" ? Math.max(...erg.bauteile.flatMap(b => b.punkte.map(p => p.nr))) : 900;
     erg.lager = lager.map(l => {
       const w = TA(l.w), p = TA(l.p), wand = erg.bauteile.find(b => b.name === l.wand);
-      const ref = erg.knoten.find(q => Math.hypot(q.x - w[0], q.y - w[1], q.z - w[2]) < 1e-5), mittig = Math.abs(l.a - tw / 2) < 1e-6;
+      const ref = erg.knoten.find(q => Math.hypot(q.x - w[0], q.y - w[1], q.z - w[2]) < 0.035), mittig = Math.abs(l.a - tw / 2) < 1e-6;
       return { name: l.name, wand: l.wand, ref: ref ? ref.nr : null, mittig, nr: mittig && ref ? ref.nr : ++nrL, x: p[0], y: p[1], z: p[2] };
     });
     if (erg.lager.length) info.push(`${erg.lager.length} Lagerpunkt(e) auf OK Widerlagerwand; Lager außerhalb der Wandmittelfläche sind starr an die Wand angeschlossen.`);
@@ -1181,7 +1201,7 @@ class ModellSeite {
     const linienGlobal = new Map();                 // gemeinsame Kante zweier Bauteile erhält eine einzige Linie
     for (const b of this.erg.bauteile) {
       const tab = new Map(); let k = 0;
-      for (const f of b.flaechen) f.pn.forEach((a, i) => {
+      for (const f of b.flaechen.filter(f => f.pn.length >= 3)) f.pn.forEach((a, i) => {
         const e = f.pn[(i + 1) % f.pn.length];
         if (!tab.has(`${a}-${e}`) && !tab.has(`${e}-${a}`)) {
           const sk = a < e ? `${a}-${e}` : `${e}-${a}`;
@@ -1199,7 +1219,7 @@ class ModellSeite {
         const b = this.erg.bauteile.find(x => x.name === name), pkt = new Map(this.erg.knoten.map(p => [String(p.nr), p])), aus = [];
         for (const [key, nr] of linien.get(b)) {
           const [p1, p2] = key.split("-").map(n => pkt.get(n));
-          if ([p1, p2].every(p => Math.hypot(p.x - q[0], p.y - q[1]) < 1e-5)) aus.push({ nr, u: p1.z < p2.z ? p1 : p2, o: p1.z < p2.z ? p2 : p1 });
+          if ([p1, p2].every(p => Math.hypot(p.x - q[0], p.y - q[1]) < 0.035)) aus.push({ nr, u: p1.z < p2.z ? p1 : p2, o: p1.z < p2.z ? p2 : p1 });
         }
         return aus;
       };
@@ -1227,7 +1247,7 @@ class ModellSeite {
         if (koppel.has(nr)) sln.push(`SLNS FIX KF REFT >SLN REF ${koppel.get(nr)}`);          // starre Kopplung in der Versatzachse
       }
       sar.push(`// ${b.name} (t = ${(+b.t.toFixed(3))} m)`);
-      for (const f of b.flaechen) {
+      for (const f of b.flaechen.filter(f => f.pn.length >= 3)) {
         const rand = f.pn.map((a, i) => {
           const e = f.pn[(i + 1) % f.pn.length];
           return tab.has(`${a}-${e}`) ? tab.get(`${a}-${e}`) : tab.get(`${e}-${a}`);       // Linienrichtung bestimmt Sofistik selbst: keine Vorzeichen
