@@ -20,7 +20,7 @@ const INFO = {
       "Kammerwand: Mittelebene (Vorgabe: Mitte der Widerlagerwand), ab OK Widerlagerwand; Flügelwand: Mittellinie = Außenkante um t/2 nach innen, vom Wandmittelebene bis zum freien Ende, Oberkante linear h₁ → h₂",
       "Schiefwinkligkeit: Kreuzungswinkel α zwischen Brückenachse (X) und Wandachse; Wandachse um φ = 100 gon − α (bzw. 90° − α) gegen Y gedreht. Dicken und Abstände senkrecht zur Wand, Breiten entlang der Wandachse",
       "Schiefwinkliges Widerlager: Bodenplatte als Parallelogramm (Seitenkanten parallel zur Brückenachse). Wandenden von Widerlager- und Kammerwand stehen rechtwinklig zur Wandachse; liegt ein Flügel an, enden sie an der Schnittlinie mit dessen Mittelfläche (Mittelflächen reichen bis zur Mittelfläche des Nachbarn). Flügelwände mit Außenkante ab der Wandecke, Winkel bezogen auf die Brückenachse (0° = parallel)",
-      "Versatz: Abschnitt +Y (Widerlager-, Kammerwand, Flügel +Y, Teil der Bodenplatte) parallel zur Brückenachse verschoben; die Wandenden liegen in der Versatzachse und sind dort starr gekoppelt (SLNS KF)",
+      "Versatz: Abschnitt +Y (Widerlager-, Kammerwand, Flügel +Y, Teil der Bodenplatte) wahlweise rechtwinklig zur Wandachse (ohne Lücke) oder parallel zur Brückenachse (Keil ohne Beton) verschoben; die Wandenden liegen in der Versatzachse und sind dort starr gekoppelt (SLNS KF)",
       "Lagerpunkte auf OK Widerlagerwand: Wandpunkt in Wandmitte, sonst eigener Punkt mit starrer Kopplung (SPTP KF)",
       "V = Fläche der Mittelfläche · t; Überlappungsbereiche sind in den Bauteilen mehrfach enthalten",
     ],

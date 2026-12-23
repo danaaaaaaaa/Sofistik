@@ -167,6 +167,7 @@ class Bauwerk {
     const Tn = n => [o.flip ? -n[0] : n[0], n[1], n[2]];                          // Normale
     const bauteile = [], koerper = [], gruppen = [];
     let nPkt = 1, nFl = 1;
+    const knotenGlobal = new Map(), alleKnoten = [];                            // gleiche Punkte aller Bauteile erhalten dieselbe Nummer
     const zerlegt = schalen.map(sc => sc.zerlegen(schalen).sort((a, b) => a.ueb - b.ueb));
     // alle Eckpunkte des Modells (Ausgabekoordinaten): Auf Randkanten liegende Punkte werden dort als Knoten eingefügt
     const eckpunkte = zerlegt.flatMap((teile, i) => teile.flatMap(tl => tl.poly.map(([s, v]) => T(schalen[i].punkt(s, v)))));
@@ -180,12 +181,12 @@ class Bauwerk {
     schalen.forEach((sc, k) => {
       const basis = o.nummern[sc.name] !== undefined ? o.nummern[sc.name] : 100 * (k + 1), farbe = Bauwerk.FARBEN[sc.name] || "#777";
       const teile = zerlegt[k];
-      const knoten = [], index = new Map();
+      const knoten = [];                                                           // neue Knoten dieses Bauteils
       const nr0 = o.fort ? nPkt : basis + 1, fnr0 = o.fort ? nFl : basis + 1;
-      const knotenNr = p => {                                                      // Knoten je Bauteil eindeutig nummerieren
+      const knotenNr = p => {                                                      // Punkt global eindeutig: an gleicher Stelle gilt die Nummer des ersten Bauteils
         const key = p.map(v => Math.round(v * 1e5)).join("|");
-        if (!index.has(key)) { index.set(key, nr0 + knoten.length); knoten.push({ nr: nr0 + knoten.length, x: p[0], y: p[1], z: p[2] }); }
-        return index.get(key);
+        if (!knotenGlobal.has(key)) { const q = { nr: nr0 + knoten.length, x: p[0], y: p[1], z: p[2] }; knotenGlobal.set(key, q.nr); knoten.push(q); alleKnoten.push(q); }
+        return knotenGlobal.get(key);
       };
       const grp = Bauwerk.GRUPPENNR[sc.name] || basis / 10, flaechen = [];
       let aFrei = 0, aUeb = 0;
@@ -204,10 +205,10 @@ class Bauwerk {
     });
     const v = bauteile.reduce((s, b) => s + (b.aFrei + b.aUeb) * b.t, 0), vUeb = bauteile.reduce((s, b) => s + b.aUeb * b.t, 0);
     for (const k of kopplungen) {                                                 // Höhenbereich der gekoppelten Kante
-      const zs = bauteile.find(b => b.name === k.a).punkte.filter(p => lot([p.x, p.y], k.pa)).map(p => p.z);
+      const ids = new Set(bauteile.find(b => b.name === k.a).flaechen.flatMap(f => f.pn)); const zs = alleKnoten.filter(p => ids.has(p.nr) && lot([p.x, p.y], k.pa)).map(p => p.z);
       k.z0 = Math.min(...zs); k.z1 = Math.max(...zs);
     }
-    return { bauteile, koerper, gruppen, kopplungen, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
+    return { bauteile, koerper, gruppen, kopplungen, knoten: alleKnoten, hinweise: o.hinweise, v, vUeb, g: v * o.gamma };
   }
 
   /**
@@ -329,8 +330,8 @@ class Widerlager {
     const phi = (90 - alpha) * Math.PI / 180, cp = Math.cos(phi), sp = Math.sin(phi), schief = Math.abs(phi) > 1e-12;
     const nW = [cp, -sp, 0], qW = [sp, cp, 0];                                   // Wandnormale (zur Hinterfüllung) und Wandachse
     const G = v => [v[0] * nW[0] + v[1] * qW[0], v[0] * nW[1] + v[1] * qW[1], v[2]];  // wandbezogen → Modellsystem
-    const GX = (v, dx) => Vek.add(G(v), [dx, 0, 0]);                             // wie G, zusätzlich um dx parallel zur Brückenachse verschoben (Versatz)
-    const neu = (name, t, O, eS, eV, poly, dx = 0) => Object.assign(new Schale(name, t, GX(O, dx), G(eS), G(eV), poly), { dx });
+    const GX = (v, sv) => Vek.add(G(v), sv);                                     // wie G, zusätzlich um den Versatzvektor sv (Modellsystem) verschoben
+    const neu = (name, t, O, eS, eV, poly, dx = [0, 0, 0]) => Object.assign(new Schale(name, t, GX(O, dx), G(eS), G(eV), poly), { dx });
     if (schief && Math.abs(phi) > 45 * Math.PI / 180 + 1e-9) hinweise.push(`Starke Schiefwinkligkeit (Abweichung vom rechten Winkel ${fmt(Math.abs(phi) * 180 / Math.PI, 1)}°) – Geometrie und Anschlüsse prüfen.`);
 
     // Wandenden: Alle Stirnflächen stehen rechtwinklig zur jeweiligen Wandrichtung (wie in SOFiSTiK), auch bei Schiefwinkligkeit.
@@ -352,12 +353,14 @@ class Widerlager {
     // seinem Teil der Bodenplatte um vsE parallel zur Brückenachse verschoben (positiv: zur Hinterfüllung). Die Versatzachse
     // liegt parallel zur Brückenachse bei y = yV; dort enden beide Mittelflächen der Widerlagerwand (Wandstelle v0).
     if (m.vsAn && !Number.isFinite(m.vsE)) return { fehler: "Versatz: Versatzmaß eingeben." };
-    const versatz = !!m.vsAn && Math.abs(m.vsE) > 1e-6, vsE = versatz ? m.vsE : 0;
-    const yV = Number.isFinite(m.vsY) ? m.vsY : 0, v0 = (yV + tw / 2 * sp) / cp;
+    const versatz = !!m.vsAn && Math.abs(m.vsE) > 1e-6, vsE = versatz ? m.vsE : 0, vsWinkel = m.vsRicht === "winkel";
+    // Versatzvektor (Modellsystem): rechtwinklig zur Wandachse (= Wandnormale, positiv zur Hinterfüllung) oder parallel zur Brückenachse
+    const vsV = versatz ? (vsWinkel ? [vsE * cp, -vsE * sp, 0] : [vsE, 0, 0]) : [0, 0, 0];
+    const yV = Number.isFinite(m.vsY) ? m.vsY : 0, lV = Number.isFinite(m.vsL) ? m.vsL : 0, v0 = vsWinkel ? lV : (yV + tw / 2 * sp) / cp;   // v0: Lage der Versatzachse an der Wand (wandbezogen)
     const xmK = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2;   // Mittelebene der Kammerwand
     if (versatz && (m.kwAn === "ja" ? [tw / 2, xmK] : [tw / 2]).some(u => !(v0 > vEnde(-1, u) + 0.01 && v0 < vEnde(1, u) - 0.01)))
       return { fehler: "Versatz: Die Versatzachse muss zwischen den beiden Wandenden liegen." };
-    const abschnitte = versatz ? [{ n: " −Y", dx: 0, s: -1 }, { n: " +Y", dx: vsE, s: 1 }] : [{ n: "", dx: 0, s: 0 }];
+    const abschnitte = versatz ? [{ n: " −Y", dx: [0, 0, 0], s: -1 }, { n: " +Y", dx: vsV, s: 1 }] : [{ n: "", dx: [0, 0, 0], s: 0 }];
     const vVon = (t, u) => (t.s === 1 ? v0 : vEnde(-1, u)), vBis = (t, u) => (t.s === -1 ? v0 : vEnde(1, u));
 
     const S = [];                                                                 // aufgehende Bauteile; die Bodenplatte wird am Ende vorangestellt
@@ -378,13 +381,15 @@ class Widerlager {
     // Starre Kopplung der Wandenden in der Versatzachse (SLNS), je Wand die Endkanten beider Abschnitte
     const kopplung = [];
     if (versatz) {
-      const paar = (name, u) => kopplung.push({ a: `${name} −Y`, b: `${name} +Y`, pa: GX([u, v0, 0], 0), pb: GX([u, v0, 0], vsE) });
+      const paar = (name, u) => kopplung.push({ a: `${name} −Y`, b: `${name} +Y`, pa: GX([u, v0, 0], [0, 0, 0]), pb: GX([u, v0, 0], vsV) });
       paar("Widerlagerwand", tw / 2);
       if (m.kwAn === "ja") paar("Kammerwand", xmK);
-      const luecke = vsE * sp * tw, hoehe = hw + (m.kwAn === "ja" ? m.kwH * m.kwT / tw : 0);
-      info.push(`Versatz: Abschnitt +Y um ${fmt(vsE, 3)} m parallel zur Brückenachse verschoben (positiv = zur Hinterfüllung), Versatzachse bei y = ${fmt(yV, 3)} m; die Wandenden sind dort starr gekoppelt.`);
+      const luecke = (vsV[0] * qW[0] + vsV[1] * qW[1]) * tw, hoehe = hw + (m.kwAn === "ja" ? m.kwH * m.kwT / tw : 0);   // Keil ohne Beton: Versatzanteil in Wandrichtung
+      info.push(vsWinkel
+        ? `Versatz: Abschnitt +Y um ${fmt(vsE, 3)} m rechtwinklig zur Wandachse verschoben (positiv = zur Hinterfüllung); die Wandenden stoßen in der Versatzachse ohne Lücke aneinander und sind dort starr gekoppelt.`
+        : `Versatz: Abschnitt +Y um ${fmt(vsE, 3)} m parallel zur Brückenachse verschoben (positiv = zur Hinterfüllung), Versatzachse bei y = ${fmt(yV, 3)} m; die Wandenden sind dort starr gekoppelt.`);
       if (luecke > 1e-6) hinweise.push(`Versatz: Der Beton zwischen den beiden Wandenden (rd. ${fmt(luecke * hoehe, 2)} m³ über OK Bodenplatte) ist im Schalenmodell nicht enthalten; das Gewicht ggf. als Last ergänzen.`);
-      if (luecke < -1e-6) hinweise.push(`Versatz: Die beiden Wandabschnitte überlappen sich in Wandrichtung um ${fmt(Math.abs(vsE * sp), 3)} m; Lage und Vorzeichen des Versatzes prüfen.`);
+      if (luecke < -1e-6) hinweise.push(`Versatz: Die beiden Wandabschnitte überlappen sich in Wandrichtung um ${fmt(Math.abs(luecke / tw), 3)} m; Lage und Vorzeichen des Versatzes prüfen.`);
     }
 
     // Lagerpunkte auf OK Widerlagerwand: Wandpunkt auf der Mittelfläche (Netzpunkt) und bei Ausmitte ein eigener, starr angeschlossener Punkt
@@ -412,7 +417,7 @@ class Widerlager {
         const d = [Math.cos(th), Math.sin(th), 0], nin = [s * Math.sin(th), -s * Math.cos(th), 0];  // Richtung und Normale zur Mitte hin
         const M0 = [xA + tf / 2 * nin[0], s * bw / 2 + tf / 2 * nin[1], 0];                         // Mittellinie: Außenkante an der Wandecke um t/2 nach innen
         const s0 = Math.min(0, (tw / 2 - M0[0]) / d[0]);                                            // Beginn an der Mittelebene der Widerlagerwand
-        const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2, dx = s > 0 ? vsE : 0;                 // Flügel +Y gehört zum versetzten Abschnitt
+        const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2, dx = s > 0 ? vsV : [0, 0, 0];                 // Flügel +Y gehört zum versetzten Abschnitt
         const eigen = s < 0 && m.fwAn === "beide" && Number.isFinite(m.fwLm), len = eigen ? m.fwLm : m.fwL;
         const poly = [[s0, b], [len, b], [len, h2], [0, h1]];
         if (s0 < -1e-9) poly.push([s0, h1]);
@@ -432,7 +437,7 @@ class Widerlager {
     if (ueber) {
       const fuss = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben]; });
       const ys = fuss.map(p => p[1]);                                             // u je Abschnitt ohne Versatz: beide Plattenteile gleich breit
-      const us = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben].map(p => uvon(Vek.add(p, [sc.dx, 0, 0], -1))); });
+      const us = S.flatMap(sc => { const r = sc.ring(sc.poly); return [...r.unten, ...r.oben].map(p => uvon(Vek.add(p, sc.dx, -1))); });
       uV = Math.min(...us) - m.bpUeV; uH = Math.max(...us) + m.bpUeH;
       yMin = Math.min(...ys) - m.bpUeS; yMax = Math.max(...ys) + m.bpUeS;
     } else if (m.bpMittig) {                                                      // mittig: Breite B, Mitte = Mitte der aufgehenden Bauteile
@@ -450,17 +455,18 @@ class Widerlager {
     const bpEcken = [P(yMin, uV), P(yMin, uH), P(yMax, uH), P(yMax, uV)];         // Grundriss der Bodenplatte im Modellsystem (ohne Versatz)
     let bpTeile = null;                                                           // mit Versatz: konvexe Streifen parallel zur Brückenachse
     if (versatz) {
-      // Versatzflanken vorne/hinten parallel zur Brückenachse; Vorgabe: in Verlängerung der Wandfuge (rechtwinklig zur Wandachse)
-      const yF = yV + (Number.isFinite(m.bpVsV) ? m.bpVsV : (tw / 2 - uV) * sp), yR = yV + (Number.isFinite(m.bpVsH) ? m.bpVsH : (tw / 2 - uH) * sp);
-      if (![yF, yR].every(y => y > yMin + 0.01 && y < yMax - 0.01)) return { fehler: "Versatz: Die Versatzflanken der Bodenplatte müssen zwischen den Seitenkanten der Platte liegen." };
-      if (Math.abs(yF - yR) > 1e-6 && (uH - uV) / cp + (yR < yF ? vsE : -vsE) < 0.01) return { fehler: "Versatz: Die Bodenplatte wird zwischen den Versatzflanken zu schmal oder unterbrochen. Versatzmaß oder Flanken ändern." };
-      const vor = (y, plus) => Vek.add([...P(y, uV), 0], [plus ? vsE : 0, 0, 0]).slice(0, 2), hin = (y, plus) => Vek.add([...P(y, uH), 0], [plus ? vsE : 0, 0, 0]).slice(0, 2);
-      const y1 = Math.min(yF, yR), y2 = Math.max(yF, yR), streifen = [[yMin, y1], [y1, y2], [y2, yMax]].filter(([a, b]) => b - a > 1e-6);
-      bpTeile = streifen.map(([a, b]) => {
-        const ym = (a + b) / 2, pV = ym > yF, pH = ym > yR;                       // Vorder-/Hinterkante gehört zum versetzten Abschnitt?
-        return [vor(a, pV), hin(a, pH), hin(b, pH), vor(b, pV)];
-      });
-      info.push(`Bodenplatte mit Versatz: Flanke vorne bei y = ${fmt(yF, 3)} m, hinten bei y = ${fmt(yR, 3)} m (von der Versatzachse ${fmt(yF - yV, 3)} m bzw. ${fmt(yR - yV, 3)} m).`);
+      // Versatzachse teilt die Platte: der +Y-Teil wird um vsV verschoben. Parallel zur Brückenachse liegt die Teilung bei y = yV,
+      // rechtwinklig zur Wandachse bei v = v0 (Wandnormale). Der verschobene Teil gleitet entlang der Teilung bzw. stößt an ihr an, ohne Scherung.
+      const f = vsWinkel ? (p => vvon(p) - v0) : (p => p[1] - yV);
+      const lage = vsWinkel ? vvon : (p => p[1]);
+      const minL = Math.min(...bpEcken.map(lage)), maxL = Math.max(...bpEcken.map(lage));
+      if (!(v0 > minL + 0.01 && v0 < maxL - 0.01) && !vsWinkel) return { fehler: "Versatz: Die Versatzachse muss durch die Bodenplatte verlaufen (y zwischen den Plattenseiten)." };
+      const teilen = (poly, sg) => { const out = []; for (let i = 0; i < poly.length; i++) { const A = poly[i], B = poly[(i + 1) % poly.length], fa = sg * f(A), fb = sg * f(B); if (fa >= -1e-12) out.push(A); if ((fa > 1e-12 && fb < -1e-12) || (fa < -1e-12 && fb > 1e-12)) { const t = fa / (fa - fb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } return out; };
+      const unten = teilen(bpEcken, -1), oben = teilen(bpEcken, 1).map(p => Vek.add([p[0], p[1], 0], vsV).slice(0, 2));
+      bpTeile = [unten, oben].filter(q => q.length >= 3);
+      info.push(vsWinkel
+        ? `Bodenplatte mit Versatz: Teilung an der Versatzachse rechtwinklig zur Wandachse (${fmt(v0, 3)} m von der Wandmitte); der +Y-Teil ist um ${fmt(vsE, 3)} m verschoben, ohne Lücke.`
+        : `Bodenplatte mit Versatz: Teilung an der Versatzachse (y = ${fmt(yV, 3)} m); der +Y-Teil ist um ${fmt(vsE, 3)} m parallel zur Brückenachse verschoben.`);
     }
     S.unshift(new Schale("Bodenplatte", dF, [0, 0, dF / 2], [1, 0, 0], [0, 1, 0], bpTeile ? bpTeile[0] : bpEcken, { grund: true, teile: bpTeile }));
     info.push(schief
@@ -481,9 +487,9 @@ class Widerlager {
     if (versatz) {
       K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, vEnde(-1, tw / 2), 0), L(tw / 2, v0, 0)], L(-1, 0, 0), "grundriss",
         [["Bodenplatte seitlich (−Y)", fM], ["Widerlagerwand −Y bis Versatzachse", "vsY"]]);
-      K(masse, [LX(tw / 2, v0, 0, vsE), LX(tw / 2, vEnde(1, tw / 2), 0, vsE), LX(uV, ecke[3][1], 0, vsE)], L(-1, 0, 0), "grundriss",
-        [["Widerlagerwand +Y ab Versatzachse", "vsY"], ["Bodenplatte seitlich (+Y)", fP]], null, [LX(uV, ecke[3][1], 0, vsE)]);
-      K(masse, [L(tw / 2, v0, dF + hw), LX(tw / 2, v0, dF + hw, vsE)], [0, 0, 1], "grundriss", [["Versatz parallel zur Brückenachse", "vsE"]], null,
+      K(masse, [LX(tw / 2, v0, 0, vsV), LX(tw / 2, vEnde(1, tw / 2), 0, vsV), LX(uV, ecke[3][1], 0, vsV)], L(-1, 0, 0), "grundriss",
+        [["Widerlagerwand +Y ab Versatzachse", "vsY"], ["Bodenplatte seitlich (+Y)", fP]], null, [LX(uV, ecke[3][1], 0, vsV)]);
+      K(masse, [L(tw / 2, v0, dF + hw), LX(tw / 2, v0, dF + hw, vsV)], [0, 0, 1], "grundriss", [[vsWinkel ? "Versatz rechtwinklig zur Wandachse" : "Versatz parallel zur Brückenachse", "vsE"]], null,
         m.kwAn === "ja" ? [L(tw / 2, v0, dF + hw + m.kwH)] : []);
     } else K(masse, [L(uV, ecke[0][1], 0), L(tw / 2, vEnde(-1, tw / 2), 0), L(tw / 2, vEnde(1, tw / 2), 0), L(uV, ecke[3][1], 0)], L(-1, 0, 0), "grundriss",
       [["Bodenplatte seitlich (−Y)", fM], ["Breite Widerlagerwand", "wwB"], ["Bodenplatte seitlich (+Y)", fP]],
@@ -492,7 +498,7 @@ class Widerlager {
     if (m.kwAn === "ja") {
       const xm = m.kwBue ? tw - m.kwT / 2 : Number.isFinite(m.kwX) ? m.kwX : tw / 2, zk = dF + hw + m.kwH;
       hPkt.push(L(0, vH, zk)); hAbs.push(["Höhe Kammerwand", "kwH"]);
-      K(masse, [LX(xm - m.kwT / 2, vEnde(1, xm), zk, vsE), LX(xm + m.kwT / 2, vEnde(1, xm), zk, vsE)], [0, 0, 1], "bauteil", [["Dicke Kammerwand", "kwT"]]);
+      K(masse, [LX(xm - m.kwT / 2, vEnde(1, xm), zk, vsV), LX(xm + m.kwT / 2, vEnde(1, xm), zk, vsV)], [0, 0, 1], "bauteil", [["Dicke Kammerwand", "kwT"]]);
     }
     K(masse, hPkt, L(0, -1, 0), "hoehe", hAbs, ["Gesamthöhe", null], [L(0, vS, 0)]);
     for (const { name, M0, d, nin, tf, len, dx, feld } of fluegelMasse) {
@@ -516,7 +522,7 @@ class Widerlager {
     let nrL = m.nummer === "fort" ? Math.max(...erg.bauteile.flatMap(b => b.punkte.map(p => p.nr))) : 900;
     erg.lager = lager.map(l => {
       const w = TA(l.w), p = TA(l.p), wand = erg.bauteile.find(b => b.name === l.wand);
-      const ref = wand.punkte.find(q => Math.hypot(q.x - w[0], q.y - w[1], q.z - w[2]) < 1e-5), mittig = Math.abs(l.a - tw / 2) < 1e-6;
+      const ref = erg.knoten.find(q => Math.hypot(q.x - w[0], q.y - w[1], q.z - w[2]) < 1e-5), mittig = Math.abs(l.a - tw / 2) < 1e-6;
       return { name: l.name, wand: l.wand, ref: ref ? ref.nr : null, mittig, nr: mittig && ref ? ref.nr : ++nrL, x: p[0], y: p[1], z: p[2] };
     });
     if (erg.lager.length) info.push(`${erg.lager.length} Lagerpunkt(e) auf OK Widerlagerwand; Lager außerhalb der Wandmittelfläche sind starr an die Wand angeschlossen.`);
@@ -1172,11 +1178,16 @@ class ModellSeite {
     const linien = new Map();                       // Bauteil -> {schluessel "a-b": Nr}, Reihenfolge der Anlage
     let fort = 0;
     const nummer = (b, k) => (m.nummer === "fort" ? ++fort : Math.floor(b.punkte[0].nr / 100) * 100 + k);
+    const linienGlobal = new Map();                 // gemeinsame Kante zweier Bauteile erhält eine einzige Linie
     for (const b of this.erg.bauteile) {
       const tab = new Map(); let k = 0;
       for (const f of b.flaechen) f.pn.forEach((a, i) => {
         const e = f.pn[(i + 1) % f.pn.length];
-        if (!tab.has(`${a}-${e}`) && !tab.has(`${e}-${a}`)) tab.set(`${a}-${e}`, nummer(b, ++k));
+        if (!tab.has(`${a}-${e}`) && !tab.has(`${e}-${a}`)) {
+          const sk = a < e ? `${a}-${e}` : `${e}-${a}`;
+          if (!linienGlobal.has(sk)) linienGlobal.set(sk, nummer(b, ++k));
+          tab.set(`${a}-${e}`, linienGlobal.get(sk));
+        }
       });
       linien.set(b, tab);
     }
@@ -1185,7 +1196,7 @@ class ModellSeite {
     const koppel = new Map(), richtung = new Map();                              // Liniennummer → Partnerlinie bzw. [unterer, oberer Punkt]
     for (const k of this.erg.kopplungen || []) {
       const kanten = (name, q) => {
-        const b = this.erg.bauteile.find(x => x.name === name), pkt = new Map(b.punkte.map(p => [String(p.nr), p])), aus = [];
+        const b = this.erg.bauteile.find(x => x.name === name), pkt = new Map(this.erg.knoten.map(p => [String(p.nr), p])), aus = [];
         for (const [key, nr] of linien.get(b)) {
           const [p1, p2] = key.split("-").map(n => pkt.get(n));
           if ([p1, p2].every(p => Math.hypot(p.x - q[0], p.y - q[1]) < 1e-5)) aus.push({ nr, u: p1.z < p2.z ? p1 : p2, o: p1.z < p2.z ? p2 : p1 });
@@ -1200,11 +1211,17 @@ class ModellSeite {
       }
     }
     const spt = [], sln = [], sar = [];
+    const sptAus = new Set(), slnAus = new Set();
     for (const b of bauteile) {
       const tab = linien.get(b);
-      b.punkte.forEach(p => spt.push(`SPT ${p.nr} ${ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(z).join(" ")}`));
+      for (const nr of [...new Set(b.flaechen.flatMap(f => f.pn))].sort((x, y) => x - y)) {   // jeder Punkt nur einmal
+        if (sptAus.has(nr)) continue; sptAus.add(nr);
+        const p = this.erg.knoten.find(q => q.nr === nr);
+        spt.push(`SPT ${p.nr} ${ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(z).join(" ")}`);
+      }
       sln.push(`// ${b.name}`);
       for (const [key, nr] of tab) {
+        if (slnAus.has(nr)) continue; slnAus.add(nr);
         const [a, e] = richtung.get(nr) || key.split("-");
         sln.push(`SLN ${nr} ${a} ${e}`);
         if (koppel.has(nr)) sln.push(`SLNS FIX KF REFT >SLN REF ${koppel.get(nr)}`);          // starre Kopplung in der Versatzachse
@@ -1271,7 +1288,7 @@ class ModellSeite {
 
 /** Reiter „Widerlager“ */
 class ModellierungSeite extends ModellSeite {
-  static FELDER = ["mo-swW", "mo-swEinh", "mo-vsAn", "mo-vsE", "mo-vsY", "mo-bpVsV", "mo-bpVsH", "mo-fwLm", "mo-lagY", "mo-lagA", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpMittig", "mo-bpRandM", "mo-bpRandP", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
+  static FELDER = ["mo-swW", "mo-swEinh", "mo-vsAn", "mo-vsE", "mo-vsRicht", "mo-vsY", "mo-vsL", "mo-fwLm", "mo-lagY", "mo-lagA", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpMittig", "mo-bpRandM", "mo-bpRandP", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
     "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl",
     "mo-zachse", "mo-sofHmin", "mo-sofTol", "mo-sofMesh", "mo-sofGdiv"];
 
@@ -1297,7 +1314,7 @@ class ModellierungSeite extends ModellSeite {
 
   /** Parameter (Schlüssel ohne Präfix) */
   static BEISPIEL() {
-    return { swW: 100, swEinh: "gon", vsAn: false, vsE: 1.5, vsY: 0, bpVsV: NaN, bpVsH: NaN, fwLm: NaN, lagY: "", lagA: NaN, bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpMittig: true, bpRandM: 0.5, bpRandP: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
+    return { swW: 100, swEinh: "gon", vsAn: false, vsE: 1.5, vsRicht: "winkel", vsY: 0, vsL: 0, fwLm: NaN, lagY: "", lagA: NaN, bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpMittig: true, bpRandM: 0.5, bpRandP: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
       fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
       zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
