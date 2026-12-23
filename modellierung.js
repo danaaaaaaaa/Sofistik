@@ -384,7 +384,7 @@ class Widerlager {
       for (const t of abschnitte)
         S.push(neu("Kammerwand" + t.n, m.kwT, [xm, 0, 0], [0, 1, 0], [0, 0, 1], R(vVon(t, xm), vBis(t, xm), dF + hw, dF + hw + m.kwH), t.dx));
       if (xm - m.kwT / 2 < -1e-9 || xm + m.kwT / 2 > tw + 1e-9) hinweise.push("Die Kammerwand liegt nicht vollständig auf der Widerlagerwand.");
-      if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – am Wandkopf exzentrisch koppeln.`);
+      if (Math.abs(xm - tw / 2) > 1e-9) hinweise.push(`Die Mittelebene der Kammerwand ist um ${fmt(xm - tw / 2, 3)} m gegen die der Widerlagerwand versetzt – die Kammerwand wird am Wandkopf starr angekoppelt (SPTP KF).`);
     }
 
     // Starre Kopplung der Wandenden in der Versatzachse (SLNS), je Wand die Endkanten beider Abschnitte
@@ -428,11 +428,13 @@ class Widerlager {
         const sEx = (tw / 2 - M0[0]) / d[0], nahe = Math.abs(sEx) < 0.05;   // Flügelanfang liegt (nahe) auf der Wandmitte
         const s0 = nahe ? sEx : Math.min(0, sEx);                              // Beginn an der Mittelebene der Widerlagerwand
         const b = dF / 2, h1 = dF + m.fwH1, h2 = dF + m.fwH2, dx = s > 0 ? vsV : [0, 0, 0];                 // Flügel +Y gehört zum versetzten Abschnitt
+        const bu1 = Number.isFinite(m.fwUAn) ? dF + m.fwUAn : b, bu2 = Number.isFinite(m.fwUEnde) ? dF + m.fwUEnde : b;   // Unterkante am Anschluss bzw. freien Ende (leer: bis Bodenplatte)
+        if (bu1 >= h1 || bu2 >= h2) return { fehler: `${name}: Die Unterkante muss unter der Oberkante des Flügels liegen.` };
         const eigen = s < 0 && m.fwAn === "beide" && Number.isFinite(m.fwLm), len = eigen ? m.fwLm : m.fwL;
-        const poly = nahe ? [[s0, b], [len, b], [len, h2], [s0, h1]] : [[s0, b], [len, b], [len, h2], [0, h1]];
+        const poly = nahe ? [[s0, bu1], [len, bu2], [len, h2], [s0, h1]] : [[s0, bu1], [len, bu2], [len, h2], [0, h1]];
         if (!nahe && s0 < -1e-9) poly.push([s0, h1]);
         S.push(neu(name, tf, M0, d, [0, 0, 1], poly, dx));                        // vorderes Ende rechtwinklig zur Flügelrichtung
-        fluegelMasse.push({ name, M0, d, nin, tf, len, dx, feld: eigen ? "fwLm" : "fwL" });
+        fluegelMasse.push({ name, M0, d, nin, tf, len, dx, bu1, bu2, h1, h2, feld: eigen ? "fwLm" : "fwL" });
         fluegelEnden.push({ name, E: [-1, 1].map(f => GX([M0[0] + len * d[0] + f * tf / 2 * nin[0], M0[1] + len * d[1] + f * tf / 2 * nin[1], 0], dx)) });
       }
     }
@@ -521,12 +523,12 @@ class Widerlager {
       K(masse, [LX(xm - m.kwT / 2, vEnde(1, xm), zk, vsV), LX(xm + m.kwT / 2, vEnde(1, xm), zk, vsV)], [0, 0, 1], "bauteil", [["Dicke Kammerwand", "kwT"]]);
     }
     K(masse, hPkt, L(0, -1, 0), "hoehe", hAbs, ["Gesamthöhe", null], [L(0, vS, 0)]);
-    for (const { name, M0, d, nin, tf, len, dx, feld } of fluegelMasse) {
+    for (const { name, M0, d, nin, tf, len, dx, feld, bu1, bu2, h1, h2 } of fluegelMasse) {
       const O = (s, z, f = 0) => LX(M0[0] - nin[0] * tf / 2 + d[0] * s + f * nin[0] * tf, M0[1] - nin[1] * tf / 2 + d[1] * s + f * nin[1] * tf, z, dx);
       const aus = G([-nin[0], -nin[1], 0]), vor = G([d[0], d[1], 0]);
-      K(masse, [O(0, dF), O(len, dF)], aus, "bauteil", [[`${name}: Länge`, feld]]);
-      K(masse, [O(0, dF), O(0, dF + m.fwH1)], aus, "hoehe", [[`${name}: Höhe am Anschluss`, "fwH1"]]);
-      if (m.fwH2 > 0) K(masse, [O(len, dF), O(len, dF + m.fwH2)], vor, "hoehe", [[`${name}: Höhe am freien Ende`, "fwH2"]]);
+      K(masse, [O(0, bu1), O(len, bu1)], aus, "bauteil", [[`${name}: Länge`, feld]]);
+      K(masse, [O(0, bu1), O(0, h1)], aus, "hoehe", [[`${name}: Höhe am Anschluss`, "fwH1"]]);
+      if (m.fwH2 > 0) K(masse, [O(len, bu2), O(len, h2)], vor, "hoehe", [[`${name}: Höhe am freien Ende`, "fwH2"]]);
       K(masse, [O(len, dF + m.fwH2), O(len, dF + m.fwH2, 1)], vor, "bauteil", [[`${name}: Dicke`, "fwT"]]);
     }
     if (schief) masse.push({ typ: "winkel", c: [0, 0, dF], e1: [1, 0, 0], e2: [qW[0], qW[1], 0], rad: Math.min(3, Math.max(1, bw / 4)), gruppe: "grundriss",
@@ -547,6 +549,26 @@ class Widerlager {
     });
     if (erg.lager.length) info.push(`${erg.lager.length} Lagerpunkt(e) auf OK Widerlagerwand; Lager außerhalb der Wandmittelfläche sind starr an die Wand angeschlossen.`);
     erg.info = info;
+    // Starre Kopplung Kammerwand – Widerlagerwand am Wandkopf: jeder Unterkantenpunkt der Kammerwand (SPTP KF) wird mit dem
+    // nächstliegenden Oberkantenpunkt der Widerlagerwand desselben Abschnitts verbunden; der Hebelarm wird berücksichtigt.
+    erg.kammerKopplung = [];
+    if (m.kwAn === "ja") {
+      for (const kb of erg.bauteile.filter(b => b.name.startsWith("Kammerwand"))) {
+        const wb = erg.bauteile.find(b => b.name === "Widerlagerwand" + kb.name.slice("Kammerwand".length));
+        if (!wb) continue;
+        const idsK = new Set(kb.flaechen.flatMap(f => f.pn)), idsW = new Set(wb.flaechen.flatMap(f => f.pn));
+        const pK = erg.knoten.filter(p => idsK.has(p.nr)), pW = erg.knoten.filter(p => idsW.has(p.nr));
+        if (!pK.length || !pW.length) continue;
+        const bot = Math.min(...pK.map(p => p.z)), top = Math.max(...pW.map(p => p.z));
+        const unten = pK.filter(p => Math.abs(p.z - bot) < 1e-3), oben = pW.filter(p => Math.abs(p.z - top) < 1e-3);
+        for (const k of unten) {
+          let best = null, bd = Infinity;
+          for (const w of oben) { const d = Math.hypot(w.x - k.x, w.y - k.y, w.z - k.z); if (d < bd) { bd = d; best = w; } }
+          if (best && bd > 0.035) erg.kammerKopplung.push({ kammer: k.nr, wand: best.nr, abstand: bd, name: kb.name });
+        }
+      }
+      if (erg.kammerKopplung.length) info.push(`Kammerwand: ${erg.kammerKopplung.length} Unterkantenpunkte sind am Wandkopf starr an die Widerlagerwand gekoppelt (SPTP KF, Hebelarm berücksichtigt).`);
+    }
     erg.masse = Bauwerk.masseAusgeben(masse, flip, zRef);
     return erg;
   }
@@ -1232,12 +1254,14 @@ class ModellSeite {
     }
     const spt = [], sln = [], sar = [];
     const sptAus = new Set(), slnAus = new Set();
+    const kammerK = new Map((this.erg.kammerKopplung || []).map(k => [k.kammer, k.wand]));   // Kammerwand-Punkt → Wandkopfpunkt
     for (const b of bauteile) {
       const tab = linien.get(b);
       for (const nr of [...new Set(b.flaechen.flatMap(f => f.pn))].sort((x, y) => x - y)) {   // jeder Punkt nur einmal
         if (sptAus.has(nr)) continue; sptAus.add(nr);
         const p = this.erg.knoten.find(q => q.nr === nr);
         spt.push(`SPT ${p.nr} ${ModellSeite.sofiKoord([p.x, p.y, p.z], m.zachse).map(z).join(" ")}`);
+        if (kammerK.has(nr)) spt.push(`SPTP KF REF ${kammerK.get(nr)}`);            // starre Kopplung direkt nach dem Punkt
       }
       sln.push(`// ${b.name}`);
       for (const [key, nr] of tab) {
@@ -1308,7 +1332,7 @@ class ModellSeite {
 
 /** Reiter „Widerlager“ */
 class ModellierungSeite extends ModellSeite {
-  static FELDER = ["mo-swW", "mo-swEinh", "mo-vsAn", "mo-vsE", "mo-vsRicht", "mo-vsY", "mo-vsL", "mo-fwLm", "mo-lagY", "mo-lagA", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpMittig", "mo-bpRandM", "mo-bpRandP", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
+  static FELDER = ["mo-swW", "mo-swEinh", "mo-vsAn", "mo-vsE", "mo-vsRicht", "mo-vsY", "mo-vsL", "mo-fwLm", "mo-fwUAn", "mo-fwUEnde", "mo-lagY", "mo-lagA", "mo-bpModus", "mo-bpUeS", "mo-bpUeV", "mo-bpUeH", "mo-bpMittig", "mo-bpRandM", "mo-bpRandP", "mo-bpB", "mo-bpD", "mo-bpLv", "mo-bpLh", "mo-wwT", "mo-wwH", "mo-wwB", "mo-kwAn", "mo-kwT", "mo-kwH", "mo-kwBue", "mo-kwX",
     "mo-fwAn", "mo-fwL", "mo-fwT", "mo-fwH1", "mo-fwH2", "mo-fwW", "mo-fwX", "mo-gamma", "mo-zref", "mo-xrichtung", "mo-nummer", "mo-fmt", "mo-dez", "mo-sofMnr", "mo-sofMbw", "mo-sofBett", "mo-sofCB", "mo-sofCT", "mo-sofMctl",
     "mo-zachse", "mo-sofHmin", "mo-sofTol", "mo-sofMesh", "mo-sofGdiv"];
 
@@ -1334,7 +1358,7 @@ class ModellierungSeite extends ModellSeite {
 
   /** Parameter (Schlüssel ohne Präfix) */
   static BEISPIEL() {
-    return { swW: 100, swEinh: "gon", vsAn: false, vsE: 1.5, vsRicht: "winkel", vsY: 0, vsL: 0, fwLm: NaN, lagY: "", lagA: NaN, bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpMittig: true, bpRandM: 0.5, bpRandP: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
+    return { swW: 100, swEinh: "gon", vsAn: false, vsE: 1.5, vsRicht: "winkel", vsY: 0, vsL: 0, fwLm: NaN, fwUAn: NaN, fwUEnde: NaN, lagY: "", lagA: NaN, bpModus: "masse", bpUeS: 0.5, bpUeV: 1.5, bpUeH: 0.5, bpMittig: true, bpRandM: 0.5, bpRandP: 0.5, bpB: 12, bpD: 1.5, bpLv: 1.5, bpLh: 4.5, wwT: 2, wwH: 6, wwB: 10.5, kwAn: "ja", kwT: 0.6, kwH: 2, kwBue: false, kwX: NaN,
       fwAn: "beide", fwL: 4.5, fwT: 0.8, fwH1: 8, fwH2: 3, fwW: 0, fwX: NaN, gamma: 25, zref: "uk", xrichtung: "hinten", nummer: "element", fmt: "spt", dez: "komma", sofMnr: "1", sofMbw: "", sofBett: false, sofCB: "", sofCT: "", sofMctl: false,
       zachse: "x", sofHmin: "0.5", sofTol: "0.01", sofMesh: "1.0", sofGdiv: "100000" };
   }
